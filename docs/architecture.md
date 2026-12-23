@@ -61,14 +61,18 @@ There are two distinct discovery paths:
 
 Static discovery scans Cabal packages, resolves ownership through root `cabal.project` files and their imports, and reads suite entry points and source directories. It excludes directories such as `.git`, `node_modules`, and `dist-newstyle`. The [static parser and extractors](../server/services/prefetch/static) use Tree-sitter Haskell, resolve source bindings/imports, and synthesize known `propRunActions` test structures. This is source analysis, not Haskell evaluation: dynamic expressions can become placeholders, some suites are skipped, and synthesized names/IDs need not match runtime discovery. Static tests therefore carry `isStatic: true` until reconciled with backend data. RPC tree maps are plain records, not JavaScript `Map` instances.
 
-[server/utils/runScript.ts](../server/utils/runScript.ts) selects a Bash wrapper from [scripts](../scripts) according to `mode` and job type:
+[SuiteRunners](../server/services/suiteRunners.ts) records the streaming targets and owning Cabal project files at prefetch. The first queued list or run shares a single `nix eval` across those targets for each workspace path and execution mode. [resolve.nix](../scripts/resolve.nix) checks for `<package>:test:<suite>` under the current system's apps, packages, legacy packages and at the flake root. A match selects `nix run`. Otherwise a default `devShells.<system>.default` or legacy `devShell.<system>` selects `nix develop -c cabal test`. A missing target and shell fails that suite. Evaluation and command failures never trigger a second runner.
+
+Successful lookups survive source rescans with the same streaming targets. Changes to `*.nix`, `flake.lock`, `*.cabal` and `cabal.project*` invalidate the folder's lookup. Closing the folder discards its plan. A failed lookup is shared until the queue drains, then the next action can retry it.
+
+[server/utils/runScript.ts](../server/utils/runScript.ts) selects a Bash wrapper by mode and job type. All wrappers call [execute.sh](../scripts/execute.sh).
 
 | Mode | List/Build | Run | Execution Environment |
 | --- | --- | --- | --- |
-| `nix` | [nix-list.sh](../scripts/nix-list.sh) | [nix-run.sh](../scripts/nix-run.sh) | `nix run <workspace>#<package>:test:<suite>` on the host. |
-| `docker` | [docker-list.sh](../scripts/docker-list.sh) | [docker-run.sh](../scripts/docker-run.sh) | `nixos/nix` container, workspace mounted at `/project`, persistent `pbt-extension-nix-store` volume mounted at `/nix`; runs the same flake target inside the container. |
+| `nix` | [nix-list.sh](../scripts/nix-list.sh) | [nix-run.sh](../scripts/nix-run.sh) | Resolve and run in the extension host, including CBDE. |
+| `docker` | [docker-list.sh](../scripts/docker-list.sh) | [docker-run.sh](../scripts/docker-run.sh) | Resolve and run in `nixos/nix` with the workspace mounted at `/project` and the persistent `pbt-extension-nix-store` volume at `/nix`. |
 
-All wrappers require `--project-path <path> --package <name> --suite <name>` in any order. Run wrappers additionally accept `--test-id <comma-separated IDs>` and `--round <count>`. List commands pass `--list-tests-json`; run commands pass `--streaming-json` and optionally the test IDs. A custom round count sets `TASTY_QUICKCHECK_TESTS` for the test executable; default rounds leave it unset. A project must expose the expected Nix test target and use a test entry point supporting the streaming reporter. Ordinary human-readable Tasty output is not the protocol. See the backend's [streaming integration and event documentation](https://github.com/input-output-hk/sc-testing-tools/blob/main/src/tasty-streaming/README.md). Docker mode still depends on Nix inside the container; it is not a separate backend implementation.
+List and run wrappers take `--project-path`, `--package`, `--suite` and `--runner run|develop`. Listing passes `--list-tests-json`. Running passes `--streaming-json` and optionally `--test-id <comma-separated IDs>`. A custom `--round` sets `TASTY_QUICKCHECK_TESTS` for the test executable. Default rounds leave it unset. The development shell runs Cabal with direct test output and a separate `--test-option` per argument. It uses `--project-file` for alternate projects or changes to the package directory for implicit projects. Shell hook output goes to stderr to keep stdout available for [streaming events](https://github.com/input-output-hk/sc-testing-tools/blob/main/src/tasty-streaming/README.md).
 
 ### RPC Contract And Queue
 
@@ -77,6 +81,7 @@ The [RPC client](../src/services/rpcClient.ts) and [server](../server/index.ts) 
 | Direction | Method | Kind | Payload / Response |
 | --- | --- | --- | --- |
 | Extension to server | `prefetch` | Request | `{ workspaces: Workspace[] }` returns `StaticTestTree`; failures become JSON-RPC `InternalError` responses. |
+| Extension to server | `invalidateRunners` | Notification | Workspace path string. Clears the cached Nix lookup for both modes. |
 | Extension to server | `testSuiteBuild` | Notification | `{ mode, workspace, packageName, suiteName }`; enqueues one build job. |
 | Extension to server | `testRun` | Notification | `{ mode, workspace, rounds, testIds: RunnableTestId[] }`; enqueues a run job for one workspace. |
 | Extension to server | `stop` | Request | No payload; removes queued jobs, aborts the active job, and responds after its handler finishes. |
@@ -144,7 +149,7 @@ The backend schema accepts threat-model categories `claimed`, `expected`, `accep
 
 Job success describes command execution; individual test success comes from `test_done`. A suite process may emit useful results and still exit nonzero. If a run exits nonzero before `suite_done`, the handler reports the failed suite and continues with the remaining suites, then marks the job failed. If `suite_done` was already seen, the run handler suppresses that exit error.
 
-Malformed JSON lines are logged and skipped. Schema-invalid events raise `TestEventValidationError`, which the handler logs and skips; these do not themselves generate `test-run-error` or force the job to fail. A backend/schema mismatch can therefore leave partial UI data even when command execution completes. Keep the checked-in schema, backend type declarations, mapper, and shared types aligned when changing the protocol. The backend streaming README documents schema generation.
+Handlers log and skip malformed lines and schema-invalid events. A listing requires a valid `suite_started` event. A run requires `suite_done` for each suite. A missing required event produces a job error even if the command exits successfully. Keep the checked-in schema, backend type declarations, mapper, and shared types aligned when changing the protocol.
 
 `stop` removes pending queue entries and replaces the queue, aborts the active job's `AbortController`, and awaits its handler before responding. `runScript` sends SIGTERM to the spawned shell process group on abort, even if the build has not produced output. The handler returns without a normal terminal job update. Once the server acknowledges stop, the extension clears its local waiting/building/running state; completed results remain.
 

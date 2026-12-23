@@ -38,6 +38,29 @@ test('plain suites are browse-only even in a mixed package', () => {
   expect(getPackageStatus(pkg).status).toBe('undetermined');
 });
 
+test('a failed runner leaves the next suite in the same package queued', async () => {
+  const db = new Database();
+  await db.initialize();
+  try {
+    const data = tree(true);
+    const next = data.packages['root:sample'].suites.plain;
+    next.supportsStreaming = true;
+    await db.storeStaticTestTree(data);
+    await db.handleTestRun([suiteId, next.id]);
+    await db.handleTestRunErrorEvent({ payload: {
+      job: { type: 'run', params: { workspace, testIds: [suiteId, next.id] } },
+      failedTestRun: { workspaceId: workspace.id, packageName: 'sample', suiteName: 'mixed' },
+    } });
+    const suites = (await db.fetchTestTree({})).packages['root:sample'].suites;
+    expect(suites.mixed.status).toBe('invalid');
+    expect(suites.mixed.isWaiting).toBe(false);
+    expect(suites.plain.isWaiting).toBe(true);
+    expect(suites.plain.status).toBe('undetermined');
+  } finally {
+    await db.database.close();
+  }
+});
+
 test('recheck streaming support and backend IDs when the runner changes without changing test count', async () => {
   const db = new Database();
   await db.initialize();

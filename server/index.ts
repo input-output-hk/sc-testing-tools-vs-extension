@@ -4,10 +4,12 @@ import { queue } from 'async';
 
 import { prefetch } from './services/prefetch';
 import { handleJob } from './services/handler';
+import { SuiteRunners } from './services/suiteRunners';
 
 import type { QueueObject } from 'async';
 
 export default class RpcServer {
+  public readonly runners = new SuiteRunners();
   private requestQueue: QueueObject<TestJob>;
   private connection: rpc.MessageConnection;
   private activeJob: AbortController | undefined;
@@ -24,6 +26,9 @@ export default class RpcServer {
   }
 
   private setupHandlers(): void {
+    this.connection.onNotification(new rpc.NotificationType<string>('invalidateRunners'), workspacePath => {
+      this.runners.invalidate(workspacePath);
+    });
     this.setupPrefecthHandler();
     this.setupTestSuiteBuildHandler();
     this.setupTestRunHandler();
@@ -35,7 +40,7 @@ export default class RpcServer {
       new rpc.RequestType<PrefetchParams, StaticTestTree, void>('prefetch'),
       async (params: PrefetchParams): Promise<StaticTestTree> => {
         try {
-          return await prefetch(params.workspaces);
+          return await prefetch(params.workspaces, this.runners);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           throw new rpc.ResponseError(rpc.ErrorCodes.InternalError, `Unable to prefetch test tree: ${message}`);
@@ -92,6 +97,7 @@ export default class RpcServer {
     try {
       await completion;
     } finally {
+      if (!this.requestQueue.length()) this.runners.finishBatch();
       if (this.activeJob === controller) {
         this.activeJob = undefined;
         this.activeJobCompletion = undefined;

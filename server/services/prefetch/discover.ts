@@ -25,6 +25,8 @@ export interface ParsedCabalPackage {
   name: string;
   packagePath: string;
   packageDir: string;
+  // Relative to the workspace root. An implicit project runs in the package directory.
+  projectFile?: string;
   suites: Array<ParsedSuiteDefinition>;
 }
 
@@ -36,13 +38,13 @@ export async function discoverPackagesForWorkspace(workspacePath: string): Promi
 
   const discoveredPackages: Array<ParsedCabalPackage> = [];
   for (const cabalFile of cabalFiles) {
-    if (!ownership.has(cabalFile)) {
-      continue;
-    }
+    const owner = ownership.get(cabalFile);
+    if (!owner) continue;
 
     try {
       const content = await fs.readFile(cabalFile, 'utf8');
       const parsedPackage = parseCabalFile(content, cabalFile, workspacePath);
+      if (owner !== IMPLICIT_PROJECT) parsedPackage.projectFile = owner;
       discoveredPackages.push(parsedPackage);
     } catch (error) {
       console.error(`Skipping unreadable cabal file: ${cabalFile}`, error);

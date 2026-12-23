@@ -115,7 +115,11 @@ Click the PBT icon <img src="images/extensionIcon.png" alt="PBT" width="22" alig
 
 **Inside a CBDE Dev Container**, PBT uses the container's Nix installation automatically. The configuration view shows **Nix (CBDE)**. Your saved mode still applies outside CBDE.
 
-Tell PBT which execution mode to run your tests with. The choice is stored in the `pbt-extension.executionMode` setting, which accepts `docker` or `nix` and defaults to `docker`. PBT saves it to your User settings, so the mode you pick applies to every VS Code session and every workspace until you change it again.
+**In either mode**, opening a folder only scans the source. On your first refresh or run, PBT checks the flake once for all streaming suites in that folder. Each suite with a named `<package>:test:<suite>` output uses `nix run`. For a missing output, PBT uses `nix develop -c cabal test` if the flake provides a default development shell. That shell needs Cabal, GHC and the project's dependencies. PBT uses the Cabal project that includes the package.
+
+PBT reuses the lookup in that mode until the Nix configuration, Cabal files or set of streaming suites changes. A build or test failure ends that attempt. PBT never reruns a failed test through the other command.
+
+Outside CBDE, choose an execution mode with the `pbt-extension.executionMode` setting. It accepts `docker` or `nix` and defaults to `docker`. PBT saves your choice to User settings.
 
 There are two ways to set it, and both write the same value.
 
