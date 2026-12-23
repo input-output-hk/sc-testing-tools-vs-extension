@@ -9,6 +9,7 @@ import {
   suiteMatchesFilter,
   getPackageTime,
   getPackageStatus,
+  getPackageSuiteIds,
   sortSuites,
 } from '../../utils/treeUtils';
 import { formatRunTime } from '../../../../utils/format';
@@ -49,7 +50,8 @@ const TreeViewPackage: React.FC<TreeViewPackageProps> = ({
   const packageId: TestPackageId = [testPackage.workspace.id, testPackage.name];
   const time = getPackageTime(testPackage);
   const status = getPackageStatus(testPackage);
-  const isRunnable = !status.isRunning && !status.isBuilding && !status.isWaiting;
+  const suiteIds = getPackageSuiteIds(testPackage);
+  const isRunnable = suiteIds.length > 0 && !status.isRunning && !status.isBuilding && !status.isWaiting;
 
   const treeItemRef = useTreeItemState({
     onToggleCollapsed: (isCollapsed) => {
@@ -69,16 +71,14 @@ const TreeViewPackage: React.FC<TreeViewPackageProps> = ({
     event.preventDefault();
     event.stopPropagation();
     event.nativeEvent.stopImmediatePropagation();
-    Object.values(testPackage.suites).forEach(suite => {
-      onBuildTestSuite([testPackage.workspace.id, testPackage.name, suite.name]);
-    });
+    suiteIds.forEach(onBuildTestSuite);
   };
 
   const handleRunPackage = (event: React.MouseEvent): void => {
     event.preventDefault();
     event.stopPropagation();
     event.nativeEvent.stopImmediatePropagation();
-    onRunTest(Object.values(testPackage.suites).map(suite => [testPackage.workspace.id, testPackage.name, suite.name]));
+    onRunTest(suiteIds);
   };
 
   const handleContextMenu = (event: React.MouseEvent): void => {

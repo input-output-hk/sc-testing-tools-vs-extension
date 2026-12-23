@@ -191,7 +191,7 @@ The current job drives `pbt.activeTestRun`, which controls the title-bar run/ref
 | Collection | Primary Identity | Contents |
 | --- | --- | --- |
 | `packages` | Colon-joined `TestPackageId` | Workspace path, package name, package source path. |
-| `suites` | Colon-joined `TestSuiteId` | Status, waiting/building/running/static flags, elapsed test time, `treeVersion`. |
+| `suites` | Colon-joined `TestSuiteId` | Streaming support, status, waiting/building/running/static flags, elapsed test time, `treeVersion`. |
 | `tests` | Colon-joined `TestId` | Name, group path, source location, type, status, waiting/building/running flags, coverage availability, progress, time, `lastRunId`. |
 | `coverage` | SHA-256 of the resolved file path | File/context metadata, full statement index, and covered ranges with contributing test IDs. |
 
@@ -203,9 +203,9 @@ The database stores flat records. [src/utils/testTree.ts](../src/utils/testTree.
 
 ### Refresh And Reset Semantics
 
-`TestStore` watches on-disk `.hs` file changes/creation/deletion and workspace-folder changes. It debounces refresh requests by **1 second** and serializes them with RxJS `concatMap`, then re-prefetches and sends a complete tree snapshot to the Test Tree view. Unsaved edits and `.cabal` changes alone do not trigger a refresh. [refreshStaticTestTree](../src/services/database/methods/testTree.ts) removes absent packages/suites and recreates suites whose test count changed; existing suites with the same count are retained, so it does not completely reconcile renames or source locations. Backend listing via a suite refresh or run remains authoritative for test IDs.
+`TestStore` watches saved Haskell and Cabal files and workspace folders. It debounces changes for one second and serializes source scans. [refreshStaticTestTree](../src/services/database/methods/testTree.ts) removes absent suites and recreates suites when the number of tests or streaming support changes. Same-count renames may still need a backend listing.
 
-The title-bar command named `pbt-extension.buildAllTestSuites` is presented as **Refresh Test Tree**, but its implementation builds/lists all currently known suites. `test-tree-fetch` obtains the current tree and only triggers initial prefetch when needed. Keep these operations distinct when changing refresh behavior.
+`supportsStreaming` records whether a suite uses the streaming runner. `isStatic` records whether the backend has supplied IDs. **Refresh Test Tree** and **Run All Tests** include streaming suites even before the first listing. Individual tests need backend IDs. Plain Tasty suites remain visible for navigation. The host checks current eligibility before preflight, queueing or changing waiting flags.
 
 **Clear all Results** resets suite/test status to `undetermined`, clears displayed times, test types, progress, and `hasCoverage`, deletes all SQLite run, result, and round history, then clears the current job. It does not delete in-memory coverage documents or `lastRunId`; the old pointer cannot retrieve rounds after history is cleared. **Cancel Test Run** clears waiting/building/running flags; it does not delete completed results or create a persisted cancellation status. Since the server's stop path has no terminal lifecycle event, a cancelled history run can remain recorded as running.
 
@@ -269,7 +269,7 @@ Inside CBDE, `SettingStore` detects `CBDE_IMAGE_VERSION` and the installed matri
 
 Coverage-bar thresholds come from `testing.coverageBarThresholds`, merged with `{ red: 0, yellow: 60, green: 90 }`. The round override is held only in memory: it defaults to `null` (the suite's own configuration), while Custom starts at 100. The visible Default/Custom controls send the selected value through `TestRunParams`; the Nix and Docker run wrappers set `TASTY_QUICKCHECK_TESTS` only for a custom count.
 
-Dependency checks run `docker --version`, `nix --version`, and, when Docker is present, `docker info` with a five-second response deadline. Before build/run actions, `TestTreeView` rechecks Docker installation/reachability in Docker mode; Nix availability remains cached until a full configuration refresh. Mode changes recompute the error from cached state. These guards live in the view controller, so a new direct caller of `TestStore.runTest` must account for dependency checking itself.
+Before dispatch, `TestStore` rechecks Docker reachability in Docker mode. Nix availability is cached until a configuration refresh. Mode changes recompute the error from cached state.
 
 ## Webviews
 

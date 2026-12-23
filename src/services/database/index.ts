@@ -17,7 +17,7 @@ import {
 } from './methods/package';
 
 import {
-  getAllTestSuitesIds,
+  getRunnableIds,
   handleTestSuiteBuild,
   handleTestSuiteBuildJobEvent,
   handleTestSuiteBuildErrorEvent,
@@ -130,8 +130,8 @@ export default class Database {
     return await getTest(this.database!, testId);
   }
 
-  public async getAllTestSuitesIds(): Promise<Array<TestSuiteId>> {
-    return await getAllTestSuitesIds(this.database!);
+  public async getRunnableIds(selection?: RunnableTestId[]): Promise<RunnableTestId[]> {
+    return getRunnableIds(this.database!, selection);
   }
 
   public onTestUpdate(callback: (payload: TestTreeUpdate) => void): void {
