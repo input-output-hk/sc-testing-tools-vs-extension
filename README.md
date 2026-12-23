@@ -113,6 +113,8 @@ Click the PBT icon <img src="images/extensionIcon.png" alt="PBT" width="22" alig
 
 ### 4. Choose an execution mode
 
+**Inside a CBDE Dev Container**, PBT uses the container's Nix installation automatically. The configuration view shows **Nix (CBDE)**. Your saved mode still applies outside CBDE.
+
 Tell PBT which execution mode to run your tests with. The choice is stored in the `pbt-extension.executionMode` setting, which accepts `docker` or `nix` and defaults to `docker`. PBT saves it to your User settings, so the mode you pick applies to every VS Code session and every workspace until you change it again.
 
 There are two ways to set it, and both write the same value.
