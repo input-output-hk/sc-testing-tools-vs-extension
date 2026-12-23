@@ -71,6 +71,10 @@ export default class RpcClient {
     return await this.connection.sendRequest(request, params);
   }
 
+  public invalidateRunners(workspacePath: string): void {
+    this.connection.sendNotification(new rpc.NotificationType<string>('invalidateRunners'), workspacePath);
+  }
+
   public testSuiteBuild(params: TestSuiteBuildParams): void {
     const notification = new rpc.NotificationType<TestSuiteBuildParams>('testSuiteBuild');
     this.connection.sendNotification(notification, params);
@@ -122,10 +126,11 @@ export default class RpcClient {
   }
 
   private buildTestError(event: TestRunErrorEvent): { title: string; message: string } {
-    const exitCode = event.payload.error.exitCode === null ? 'unknown' : String(event.payload.error.exitCode);
-    const commandOutput = event.payload.error.stderr.trim() || event.payload.error.stdout.trim();
-    const details = commandOutput.length > 0 ? commandOutput : '';
-    const message = `Exit code: ${exitCode}, ${details}`;
+    const { exitCode, params, stderr, stdout } = event.payload.error;
+    const runner = params.indexOf('--runner');
+    const stage = params[1] === 'resolve' ? 'nix eval' : runner >= 0 ? `nix ${params[runner + 1]}` : '';
+    const message = [stage, exitCode === null ? '' : `Exit code ${exitCode}`, stderr.trim() || stdout.trim()]
+      .filter(Boolean).join('\n');
 
     let title = '';
     if (event.payload.job.type === 'build') {

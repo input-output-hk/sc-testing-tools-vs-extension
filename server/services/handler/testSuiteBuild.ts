@@ -1,4 +1,4 @@
-import { runBuildScript } from '../../utils/runScript';
+import { runSuiteScript } from '../../utils/runScript';
 import { parseTestSuiteBuildEvent } from '../../utils/parseTestEvent';
 import { handleParseError, buildErrorEvent, sendTestRunUpdate, sendTestEvent } from './utils';
 
@@ -9,13 +9,10 @@ export const handleTestSuiteBuild = async (server: RpcServer, job: TestBuildJob,
   sendTestRunUpdate(server, job, 'running', startedOn);
 
   try {
-    for await (const output of runBuildScript(
-      job.params.mode,
-      job.params.workspace.path,
-      job.params.packageName,
-      job.params.suiteName,
-      signal
-    )) {
+    const { mode, workspace, packageName, suiteName } = job.params;
+    const command = await server.runners.command(mode, workspace.path, packageName, suiteName, signal);
+    let listed = false;
+    for await (const output of runSuiteScript(mode, workspace.path, packageName, suiteName, command, signal)) {
       try {
         const testEvent = parseTestSuiteBuildEvent(
           job.id,
@@ -25,6 +22,7 @@ export const handleTestSuiteBuild = async (server: RpcServer, job: TestBuildJob,
           output
         );
         if (testEvent !== null) {
+          listed = true;
           sendTestEvent(server, testEvent);
         }
       } catch (error) {
@@ -33,6 +31,7 @@ export const handleTestSuiteBuild = async (server: RpcServer, job: TestBuildJob,
 
       if (signal.aborted) return;
     }
+    if (!listed) throw new Error(`nix ${command.runner} returned no valid suite_started event for ${suiteName}`);
   } catch (error) {
     if (signal.aborted) return;
     sendTestEvent(server, buildErrorEvent(job, error));

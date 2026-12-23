@@ -7,10 +7,14 @@ parse_script_args() {
   TEST_SUITE_NAME=''
   TEST_IDS=''
   ROUNDS=''
+  RUNNER=run
+  PROJECT_FILE=''
+  PACKAGE_DIR=.
+  PBT_TARGETS=''
 
   while (( $# > 0 )); do
     case "$1" in
-      --project-path|--package|--suite|--test-id|--round)
+      --project-path|--package|--suite|--test-id|--round|--runner|--project-file|--package-dir|--targets)
         if (( $# < 2 )) || [[ -z $2 || $2 == --* ]]; then
           printf 'Missing value for %s\n' "$1" >&2
           return 2
@@ -25,6 +29,10 @@ parse_script_args() {
           --suite) TEST_SUITE_NAME=$2 ;;
           --test-id) TEST_IDS=$2 ;;
           --round) ROUNDS=$2 ;;
+          --runner) RUNNER=$2 ;;
+          --project-file) PROJECT_FILE=$2 ;;
+          --package-dir) PACKAGE_DIR=$2 ;;
+          --targets) PBT_TARGETS=$2 ;;
         esac
         shift 2
         ;;
@@ -37,6 +45,18 @@ parse_script_args() {
 
   if [[ -z $PROJECT_PATH ]]; then
     printf 'Missing required option: --project-path\n' >&2
+    return 2
+  fi
+  if [[ $mode == resolve ]]; then
+    [[ -n $PBT_TARGETS ]] || { echo 'Missing required option: --targets' >&2; return 2; }
+    return 0
+  fi
+  if [[ $RUNNER != run && $RUNNER != develop ]]; then
+    echo 'Invalid Nix runner' >&2
+    return 2
+  fi
+  if [[ $PROJECT_FILE == */* || $PACKAGE_DIR == /* || /$PACKAGE_DIR/ == */../* ]]; then
+    echo 'Expected workspace-relative Cabal paths' >&2
     return 2
   fi
   if [[ -z $PACKAGE_NAME ]]; then

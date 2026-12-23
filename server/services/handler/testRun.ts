@@ -1,4 +1,4 @@
-import { runRunScript } from '../../utils/runScript';
+import { runSuiteScript } from '../../utils/runScript';
 import { parseTestEvent } from '../../utils/parseTestEvent';
 import { validateTestEvent } from '../../utils/validateTestEvent';
 import { getTestRuns, handleParseError, buildErrorEvent, sendTestRunUpdate, sendTestEvent } from './utils';
@@ -10,18 +10,15 @@ export const handleTestRun = async (server: RpcServer, job: TestRunJob, signal: 
   sendTestRunUpdate(server, job, 'running', startedOn);
 
   let hasFailed = false;
-  let isSuiteDone = false;
   for (const testRun of getTestRuns(job.params.workspace, job.params.testIds)) {
     if (signal.aborted) return;
+    let isSuiteDone = false;
     try {
-      for await (const output of runRunScript(
-        job.params.mode,
-        job.params.workspace.path,
-        testRun.packageName,
-        testRun.suiteName,
-        job.params.rounds,
-        testRun.testIds,
-        signal
+      const { mode, workspace, rounds } = job.params;
+      const { packageName, suiteName, testIds } = testRun;
+      const command = await server.runners.command(mode, workspace.path, packageName, suiteName, signal);
+      for await (const output of runSuiteScript(
+        mode, workspace.path, packageName, suiteName, command, signal, { rounds, testIds }
       )) {
         try {
           const testEvent = parseTestEvent(
@@ -47,6 +44,7 @@ export const handleTestRun = async (server: RpcServer, job: TestRunJob, signal: 
 
         if (signal.aborted) return;
       }
+      if (!isSuiteDone) throw new Error(`nix ${command.runner} returned no valid suite_done event for ${suiteName}`);
     } catch (error) {
       if (signal.aborted) return;
       if (!isSuiteDone) {

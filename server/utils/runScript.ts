@@ -17,12 +17,12 @@ export class ScriptExecutionError extends Error {
   }
 }
 
-function getBuildScriptPath(mode: string): string {
-  return path.join(getScriptBasePath(), `${mode}-list.sh`);
-}
-
-function getRunScriptPath(mode: string): string {
-  return path.join(getScriptBasePath(), `${mode}-run.sh`);
+export type Runner = 'run' | 'develop';
+export type Routes = Record<string, Runner | null>;
+export interface SuiteCommand {
+  runner: Runner;
+  projectFile?: string;
+  packageDir?: string;
 }
 
 function getScriptBasePath(): string {
@@ -30,17 +30,6 @@ function getScriptBasePath(): string {
     return path.join(path.dirname(process.execPath), '..', 'scripts');
   }
   return path.join(__dirname, '..', '..', '..', 'scripts');
-}
-
-function getRunScriptParams(workspacePath: string, packageName: string, suiteName: string, rounds: number | null, testIds?: Array<string>): Array<string> {
-  const params = getBuildScriptParams(workspacePath, packageName, suiteName);
-  if (rounds !== null) params.push('--round', String(rounds));
-  if (testIds !== undefined && testIds.length > 0) params.push('--test-id', testIds.join(','));
-  return params;
-}
-
-function getBuildScriptParams(workspacePath: string, packageName: string, suiteName: string): Array<string> {
-  return ['--project-path', workspacePath, '--package', packageName, '--suite', suiteName];
 }
 
 function buildScriptExecutionMessage(data: ScriptExecutionErrorData): string {
@@ -141,14 +130,39 @@ async function* runScript(scriptPath: string, params: string[], signal: AbortSig
   }
 }
 
-export async function* runBuildScript(mode: string, workspacePath: string, packageName: string, suiteName: string, signal: AbortSignal): AsyncGenerator<ScriptOutput> {
-  const scriptPath = getBuildScriptPath(mode);
-  const params = getBuildScriptParams(workspacePath, packageName, suiteName);
-  for await (const output of runScript(scriptPath, params, signal)) yield output;
+export async function resolveRunners(
+  mode: ExtensionMode, root: string, targets: string[], signal: AbortSignal
+): Promise<Routes> {
+  const script = path.join(getScriptBasePath(), 'execute.sh');
+  const args = [mode, 'resolve', '--project-path', root, '--targets', JSON.stringify(targets)];
+  let routes: unknown;
+  for await (const output of runScript(script, args, signal)) {
+    routes = output.parsed;
+  }
+  signal.throwIfAborted();
+
+  // Missing or malformed output is an evaluation error, never a fallback.
+  if (!routes || typeof routes !== 'object' || !targets.every(target => {
+    const value = (routes as Record<string, unknown>)[target];
+    return value === 'run' || value === 'develop' || value === null;
+  })) {
+    throw new Error(`Invalid Nix target lookup for ${root}`);
+  }
+  return routes as Routes;
 }
 
-export async function* runRunScript(mode: string, workspacePath: string, packageName: string, suiteName: string, rounds: number | null, testIds: Array<string> | undefined, signal: AbortSignal): AsyncGenerator<ScriptOutput> {
-  const scriptPath = getRunScriptPath(mode);
-  const params = getRunScriptParams(workspacePath, packageName, suiteName, rounds, testIds);
-  for await (const output of runScript(scriptPath, params, signal)) yield output;
+export async function* runSuiteScript(
+  mode: ExtensionMode, root: string, packageName: string, suiteName: string,
+  command: SuiteCommand, signal: AbortSignal,
+  run?: { rounds: number | null; testIds?: string[] },
+): AsyncGenerator<ScriptOutput> {
+  const script = path.join(getScriptBasePath(), `${mode}-${run ? 'run' : 'list'}.sh`);
+  const params = ['--project-path', root, '--package', packageName, '--suite', suiteName, '--runner', command.runner];
+  if (command.runner === 'develop') {
+    if (command.projectFile) params.push('--project-file', command.projectFile);
+    if (command.packageDir) params.push('--package-dir', command.packageDir);
+  }
+  if (run && run.rounds !== null) params.push('--round', String(run.rounds));
+  if (run?.testIds?.length) params.push('--test-id', run.testIds.join(','));
+  yield* runScript(script, params, signal);
 }

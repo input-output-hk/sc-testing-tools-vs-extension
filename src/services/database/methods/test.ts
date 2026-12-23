@@ -2,7 +2,7 @@ import { Range } from 'vscode';
 
 import { clearCoverageForTest, upsertCoverage } from './coverage';
 
-import type { Database, SuiteDocument, TestDocument, TestDocumentData } from '../collections';
+import type { Database, TestDocument, TestDocumentData } from '../collections';
 
 export const shouldUpdateSuiteTestList = async (database: Database, testSuiteId: TestSuiteId, testList: GenericMap<Test>): Promise<boolean> => {
   const [workspaceId, packageName, suiteName] = testSuiteId;
@@ -112,70 +112,22 @@ export const handleTestContextEvent = async (database: Database, event: TestCont
   await upsertCoverage(database, [workspaceId, packageName], event.payload.coverage);
 }
 
-const getWorkspaceTestRuns = (workspace: Workspace, testIds: Array<RunnableTestId>): Array<TestRun> => {
-  const testRunsMap: Map<string, Array<string>> = new Map();
-  for (const id of testIds) {
-    const [_, packageName, suiteName, testId] = id;
-    const key = `${packageName}:${suiteName}`;
-    if (!testRunsMap.has(key)) testRunsMap.set(key, []);
-    if (testId !== undefined) testRunsMap.get(key)!.push(testId);
-  }
-  const testRuns: Array<TestRun> = [];
-  for (const [key, testIds] of testRunsMap) {
-    const [packageName, suiteName] = key.split(':');
-    testRuns.push({
-      packageName,
-      suiteName,
-      workspaceId: workspace.id,
-      testIds: testIds.length > 0 ? testIds : undefined
-    });
-  }
-  return testRuns;
-}
-
-export const handleTestRunErrorEvent = async (database: Database, testJob: TestRunJob, failedTestRun: TestRun): Promise<void> => {
-  const { workspace, testIds } = testJob.params;
-  const testRuns: Array<TestRun> = getWorkspaceTestRuns(workspace, testIds);
-
-  for (const testRun of testRuns) {
-    const { workspaceId, packageName, suiteName, testIds } = testRun;
-
-    const suiteDocument: SuiteDocument | null = await database.suites.findOne({
-      selector: { id: `${workspaceId}:${packageName}:${suiteName}` }
-    }).exec();
-    
-    if (suiteDocument !== null) {
-      if (testIds !== undefined) {
-        const testIdQuery = testIds.map(testId => ({ id: `${workspaceId}:${packageName}:${suiteName}:${testId}` }))
-        await database.tests
-          .find({ selector: { $or: testIdQuery, isRunning: true } })
-          .update({ $set: { status: 'invalid', isRunning: false } });
-        await database.tests
-          .find({ selector: { $or: testIdQuery, isWaiting: true } })
-          .update({ $set: { isWaiting: false } });
-      } else {
-        await database.tests
-          .find({ selector: { workspaceId, packageName, suiteName, isRunning: true } })
-          .update({ $set: { status: 'invalid', isRunning: false } });
-        await database.tests
-          .find({ selector: { workspaceId, packageName, suiteName, isWaiting: true } })
-          .update({ $set: { isWaiting: false } });
-      }
-
-      await suiteDocument.update({
-        $set: {
-          time: undefined,
-          isRunning: false,
-          isWaiting: false,
-          status:
-            suiteDocument.workspaceId === failedTestRun.workspaceId &&
-            suiteDocument.packageName === failedTestRun.packageName ?
-            'invalid' : suiteDocument.status
-        }
-      });
-    }
-  }
-}
+// A mixed workspace can run one suite successfully and fail to resolve another.
+// The server continues the remaining suites, so keep their progress intact.
+export const handleTestRunErrorEvent = async (database: Database, failed: TestRun): Promise<void> => {
+  const { workspaceId, packageName, suiteName, testIds } = failed;
+  const suite = { workspaceId, packageName, suiteName };
+  const selection = testIds?.length ? { ...suite, testId: { $in: testIds } } : suite;
+  await database.tests
+    .find({ selector: { ...selection, isRunning: true } })
+    .update({ $set: { status: 'invalid', isRunning: false } });
+  await database.tests
+    .find({ selector: { ...selection, isWaiting: true } })
+    .update({ $set: { isWaiting: false } });
+  await database.suites
+    .findOne({ selector: { ...suite, supportsStreaming: true } })
+    .update({ $set: { time: undefined, isRunning: false, isWaiting: false, status: 'invalid' } });
+};
 
 export const handleTestRun = async (database: Database, testIds: Array<RunnableTestId>): Promise<void> => {
   const allTestsIds: Set<string> = new Set();

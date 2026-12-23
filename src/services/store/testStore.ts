@@ -126,11 +126,16 @@ export default class TestStore {
       }
     });
 
-    const haskellFiles = vscode.workspace.createFileSystemWatcher('**/*.{hs,cabal}');
-    this.context.extension.subscriptions.push(haskellFiles);
-    haskellFiles.onDidChange(() => this.testTreeRefreshQueue.next(), null, this.context.extension.subscriptions);
-    haskellFiles.onDidCreate(() => this.testTreeRefreshQueue.next(), null, this.context.extension.subscriptions);
-    haskellFiles.onDidDelete(() => this.testTreeRefreshQueue.next(), null, this.context.extension.subscriptions);
+    const files = vscode.workspace.createFileSystemWatcher('**/{*.hs,*.cabal,cabal.project*,*.nix,flake.lock}');
+    const onChange = (uri: vscode.Uri) => {
+      const workspace = vscode.workspace.getWorkspaceFolder(uri);
+      if (!workspace) return;
+      const relative = vscode.workspace.asRelativePath(uri, false);
+      if (/(^|\/)(dist-newstyle|node_modules|\.git)\//.test(relative)) return;
+      if (!relative.endsWith('.hs')) this.rpcClient.invalidateRunners(workspace.uri.fsPath);
+      if (!relative.endsWith('.nix') && !relative.endsWith('flake.lock')) this.testTreeRefreshQueue.next();
+    };
+    this.context.extension.subscriptions.push(files, files.onDidChange(onChange), files.onDidCreate(onChange), files.onDidDelete(onChange));
 
     vscode.workspace.onDidChangeWorkspaceFolders(event => {
       if (event.added.length === 0 && event.removed.length === 0) return;

@@ -78,7 +78,7 @@ export default class Database {
       return await handleTestSuiteBuildErrorEvent(this.database!, event.payload.job as TestBuildJob);
     }
     if (event.payload.job.type === 'run') {
-      return await handleTestRunErrorEvent(this.database!, event.payload.job as TestRunJob, event.payload.failedTestRun!);
+      return await handleTestRunErrorEvent(this.database!, event.payload.failedTestRun!);
     }
   }
 
