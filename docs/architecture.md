@@ -57,13 +57,13 @@ There are two distinct discovery paths:
 | Path | Implementation | Result |
 | --- | --- | --- |
 | Static prefetch | [server/services/prefetch/index.ts](../server/services/prefetch/index.ts), [discover.ts](../server/services/prefetch/discover.ts), and [buildList.ts](../server/services/prefetch/buildList.ts) | A fast, approximate `StaticTestTree` obtained by reading workspace files, without compiling or invoking Docker/Nix. |
-| Suite build/list | [server/services/handler/testSuiteBuild.ts](../server/services/handler/testSuiteBuild.ts) | Compiles/launches the suite through Nix and requests `--list-tests-json`; its `suite_started` event supplies authoritative backend test IDs and the coverage index without running the tests. |
+| Suite build/list | [server/services/handler/testSuiteBuild.ts](../server/services/handler/testSuiteBuild.ts) | Uses `--list-tests-json` for streaming suites and `--list-tests` for standard Tasty. Both list tests without running them. |
 
 Static discovery scans Cabal packages, resolves ownership through root `cabal.project` files and their imports, and reads suite entry points and source directories. It excludes directories such as `.git`, `node_modules`, and `dist-newstyle`. The [static parser and extractors](../server/services/prefetch/static) use Tree-sitter Haskell, resolve source bindings/imports, and synthesize known `propRunActions` test structures. This is source analysis, not Haskell evaluation: dynamic expressions can become placeholders, some suites are skipped, and synthesized names/IDs need not match runtime discovery. Static tests therefore carry `isStatic: true` until reconciled with backend data. RPC tree maps are plain records, not JavaScript `Map` instances.
 
-[SuiteRunners](../server/services/suiteRunners.ts) records the streaming targets and owning Cabal project files at prefetch. The first queued list or run shares a single `nix eval` across those targets for each workspace path and execution mode. [resolve.nix](../scripts/resolve.nix) checks for `<package>:test:<suite>` under the current system's apps, packages, legacy packages and at the flake root. A match selects `nix run`. Otherwise a default `devShells.<system>.default` or legacy `devShell.<system>` selects `nix develop -c cabal test`. A missing target and shell fails that suite. Evaluation and command failures never trigger a second runner.
+[SuiteRunners](../server/services/suiteRunners.ts) records the runnable targets and owning Cabal project files at prefetch. The first queued list or run shares a single `nix eval` across those targets for each workspace path and execution mode. [resolve.nix](../scripts/resolve.nix) checks for `<package>:test:<suite>` under the current system's apps, packages, legacy packages and at the flake root. A match selects `nix run`. Otherwise a default `devShells.<system>.default` or legacy `devShell.<system>` selects `nix develop -c cabal test`. A missing target and shell fails that suite. Evaluation and command failures never trigger a second runner.
 
-Successful lookups survive source rescans with the same streaming targets. Changes to `*.nix`, `flake.lock`, `*.cabal` and `cabal.project*` invalidate the folder's lookup. Closing the folder discards its plan. A failed lookup is shared until the queue drains, then the next action can retry it.
+Successful lookups survive source rescans with the same runnable targets. Changes to `*.nix`, `flake.lock`, `*.cabal` and `cabal.project*` invalidate the folder's lookup. Closing the folder discards its plan. A failed lookup is shared until the queue drains, then the next action can retry it.
 
 [server/utils/runScript.ts](../server/utils/runScript.ts) selects a Bash wrapper by mode and job type. All wrappers call [execute.sh](../scripts/execute.sh).
 
@@ -72,7 +72,13 @@ Successful lookups survive source rescans with the same streaming targets. Chang
 | `nix` | [nix-list.sh](../scripts/nix-list.sh) | [nix-run.sh](../scripts/nix-run.sh) | Resolve and run in the extension host, including CBDE. |
 | `docker` | [docker-list.sh](../scripts/docker-list.sh) | [docker-run.sh](../scripts/docker-run.sh) | Resolve and run in `nixos/nix` with the workspace mounted at `/project` and the persistent `pbt-extension-nix-store` volume at `/nix`. |
 
-List and run wrappers take `--project-path`, `--package`, `--suite` and `--runner run|develop`. Listing passes `--list-tests-json`. Running passes `--streaming-json` and optionally `--test-id <comma-separated IDs>`. A custom `--round` sets `TASTY_QUICKCHECK_TESTS` for the test executable. Default rounds leave it unset. The development shell runs Cabal with direct test output and a separate `--test-option` per argument. It uses `--project-file` for alternate projects or changes to the package directory for implicit projects. Shell hook output goes to stderr to keep stdout available for [streaming events](https://github.com/input-output-hk/sc-testing-tools/blob/main/src/tasty-streaming/README.md).
+List and run wrappers take `--project-path`, `--package`, `--suite` and `--runner run|develop`. Streaming suites list with `--list-tests-json`. Running them passes `--streaming-json` and optionally `--test-id <comma-separated IDs>`. A custom `--round` sets `TASTY_QUICKCHECK_TESTS` for the test executable. Default rounds leave it unset. The development shell runs Cabal with direct test output and a separate `--test-option` per argument. It uses `--project-file` for alternate projects or changes to the package directory for implicit projects. Shell hook output goes to stderr to keep stdout available for [streaming events](https://github.com/input-output-hk/sc-testing-tools/blob/main/src/tasty-streaming/README.md).
+
+### Standard Tasty
+
+[PlainTasty](../server/services/plainTasty.ts) stores full names per suite for the lifetime of the server session. It assigns numeric IDs to distinct names and preserves them on subsequent listings. An individual or group selection uses one `--pattern` argument with exact `$0` comparisons joined by `||`. Identical full names have one selectable row. A full run can populate the tree without an extra listing. Partial runs keep all other rows.
+
+The `--reporter tasty` wrapper mode requests plain output with color, progress and terminal control disabled. In Cabal, [tasty-wrapper.sh](../scripts/tasty-wrapper.sh) sends only test stdout to descriptor 3. This keeps shell hooks and build diagnostics out of the name list. [The handler](../server/services/handler/plainTasty.ts) checks parsed passes and failures against the summary before publishing results. Exit code 1 with a complete failure report represents failed assertions. Other execution errors keep the command diagnostics. Results include times and failure details. No round, graph or coverage events are synthesized.
 
 ### RPC Contract And Queue
 
@@ -99,11 +105,11 @@ TestId          = [workspaceId, packageName, suiteName, backendTestId]
 RunnableTestId  = TestSuiteId | TestId
 ```
 
-The final test ID component is a string representation of the backend ID. A three-element tuple selects an entire suite; a four-element tuple selects a test. `testJobId` identifies the server job, not a test or round. Several suites in one run job share that job ID. Do not reorder tuple components or use statically assigned leaf IDs as backend selectors.
+The final test ID component is a string containing a streaming backend ID or the local ID for a Tasty name. A three-element tuple selects an entire suite; a four-element tuple selects a test. `testJobId` identifies the server job, not a test or round. Several suites in one run job share that job ID. Do not reorder tuple components or use statically assigned leaf IDs as backend selectors.
 
 The backend preserves original IDs when filtering, so they may be sparse. It can also include positive-test prerequisites when a threat-model test is selected. Consumers must use the IDs in events rather than assume the returned tests exactly match the selection or are numbered consecutively. Backend integration normally uses `Convex.Tasty.Streaming.defaultMainStreaming` (or its custom-ingredients variant) instead of plain Tasty `defaultMain`.
 
-### Event Pipeline
+### Streaming Event Pipeline
 
 ```mermaid
 flowchart TD
@@ -147,9 +153,9 @@ The backend schema accepts threat-model categories `claimed`, `expected`, `accep
 | `test-run-update` | Job starts as `running`, then finishes as `success` or `failed`, with timestamps. `isLast` reflects whether there are queued jobs remaining when the update is emitted. |
 | `test-run-error` | Command startup/exit failure with job, optional failing suite selection, script path, arguments, exit code, stderr, and stdout. Unknown exceptions are wrapped in the same shape. |
 
-Job success describes command execution; individual test success comes from `test_done`. A suite process may emit useful results and still exit nonzero. If a run exits nonzero before `suite_done`, the handler reports the failed suite and continues with the remaining suites, then marks the job failed. If `suite_done` was already seen, the run handler suppresses that exit error.
+Job success describes command execution. Individual test success comes from `test_done` or a validated Tasty report. A suite process may emit useful results and still exit nonzero. If a run exits nonzero before `suite_done`, the handler reports the failed suite and continues with the remaining suites, then marks the job failed. If `suite_done` was already seen, the run handler suppresses that exit error.
 
-Handlers log and skip malformed lines and schema-invalid events. A listing requires a valid `suite_started` event. A run requires `suite_done` for each suite. A missing required event produces a job error even if the command exits successfully. Keep the checked-in schema, backend type declarations, mapper, and shared types aligned when changing the protocol.
+Streaming handlers log and skip malformed lines and schema-invalid events. A streaming listing requires a valid `suite_started` event. Each streaming run requires `suite_done` for each suite. A missing required event produces a job error even if the command exits successfully. Keep the checked-in schema, backend type declarations, mapper, and shared types aligned when changing the protocol.
 
 `stop` removes pending queue entries and replaces the queue, aborts the active job's `AbortController`, and awaits its handler before responding. `runScript` sends SIGTERM to the spawned shell process group on abort, even if the build has not produced output. The handler returns without a normal terminal job update. Once the server acknowledges stop, the extension clears its local waiting/building/running state; completed results remain.
 
@@ -196,7 +202,7 @@ The current job drives `pbt.activeTestRun`, which controls the title-bar run/ref
 | Collection | Primary Identity | Contents |
 | --- | --- | --- |
 | `packages` | Colon-joined `TestPackageId` | Workspace path, package name, package source path. |
-| `suites` | Colon-joined `TestSuiteId` | Streaming support, status, waiting/building/running/static flags, elapsed test time, `treeVersion`. |
+| `suites` | Colon-joined `TestSuiteId` | Suite protocol, status, waiting/building/running/static flags, elapsed test time, `treeVersion`. |
 | `tests` | Colon-joined `TestId` | Name, group path, source location, type, status, waiting/building/running flags, coverage availability, progress, time, `lastRunId`. |
 | `coverage` | SHA-256 of the resolved file path | File/context metadata, full statement index, and covered ranges with contributing test IDs. |
 
@@ -208,9 +214,9 @@ The database stores flat records. [src/utils/testTree.ts](../src/utils/testTree.
 
 ### Refresh And Reset Semantics
 
-`TestStore` watches saved Haskell and Cabal files and workspace folders. It debounces changes for one second and serializes source scans. [refreshStaticTestTree](../src/services/database/methods/testTree.ts) removes absent suites and recreates suites when the number of tests or streaming support changes. Same-count renames may still need a backend listing.
+`TestStore` watches saved Haskell and Cabal files and workspace folders. It debounces changes for one second and serializes source scans. [refreshStaticTestTree](../src/services/database/methods/testTree.ts) removes absent suites and recreates suites when the number of tests or the suite protocol changes. Same-count renames may still need a backend listing.
 
-`supportsStreaming` records whether a suite uses the streaming runner. `isStatic` records whether the backend has supplied IDs. **Refresh Test Tree** and **Run All Tests** include streaming suites even before the first listing. Individual tests need backend IDs. Plain Tasty suites remain visible for navigation. The host checks current eligibility before preflight, queueing or changing waiting flags.
+`protocol` identifies streaming suites, standard Tasty suites and browse-only entries. `isStatic` records whether the test IDs still come from source analysis. Refresh and Run All include both runnable protocols. Individual tests need IDs from a listing or a full run. The host checks eligibility before preflight, queueing or changing waiting flags.
 
 **Clear all Results** resets suite/test status to `undetermined`, clears displayed times, test types, progress, and `hasCoverage`, deletes all SQLite run, result, and round history, then clears the current job. It does not delete in-memory coverage documents or `lastRunId`; the old pointer cannot retrieve rounds after history is cleared. **Cancel Test Run** clears waiting/building/running flags; it does not delete completed results or create a persisted cancellation status. Since the server's stop path has no terminal lifecycle event, a cancelled history run can remain recorded as running.
 

@@ -27,7 +27,14 @@ if [[ $action == resolve ]]; then
 fi
 
 target="$PACKAGE_NAME:test:$TEST_SUITE_NAME"
-if [[ $action == list ]]; then
+if [[ $REPORTER == tasty ]]; then
+  if [[ $action == list ]]; then
+    args=(--list-tests)
+  else
+    args=(--color=never --ansi-tricks=false --hide-progress --min-duration-to-report=0)
+    if [[ -n $PATTERN ]]; then args+=("--pattern=$PATTERN"); fi
+  fi
+elif [[ $action == list ]]; then
   args=(--list-tests-json)
 else
   args=(--streaming-json)
@@ -46,14 +53,17 @@ fi
 # Cabal's default detail level may swallow stdout. Forward each option verbatim.
 cabal_args=(test -v0 "$target" --test-show-details=direct)
 if [[ -n $PROJECT_FILE ]]; then cabal_args+=("--project-file=$PROJECT_FILE"); fi
+if [[ $REPORTER == tasty ]]; then cabal_args+=("--test-wrapper=$dir/tasty-wrapper.sh"); fi
 for arg in "${args[@]}"; do cabal_args+=("--test-option=$arg"); done
 
 # A shell hook may print a greeting or change directory. Reserve fd 3 for
-# suite JSON and restore the requested working directory and rounds afterwards.
+# test output and restore the requested working directory and rounds afterwards.
 # shellcheck disable=SC2016  # Bash in the development shell expands its own arguments.
 exec nix develop "${flags[@]}" . -c bash -ec '
   cd -- "$1"
   if [[ -n $2 ]]; then export TASTY_QUICKCHECK_TESTS="$2"; else unset TASTY_QUICKCHECK_TESTS; fi
-  shift 2
+  reporter=$3
+  shift 3
+  if [[ $reporter == tasty ]]; then exec cabal "$@"; fi
   exec cabal "$@" >&3 3>&-
-' pbt "$PWD/$PACKAGE_DIR" "$ROUNDS" "${cabal_args[@]}" 3>&1 1>&2
+' pbt "$PWD/$PACKAGE_DIR" "$ROUNDS" "$REPORTER" "${cabal_args[@]}" 3>&1 1>&2

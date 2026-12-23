@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'child_process';
 import * as path from 'path';
+import type { PlainTasty } from '../services/plainTasty';
 
 export interface ScriptOutput {
   child: ChildProcess;
@@ -21,6 +22,7 @@ export type Runner = 'run' | 'develop';
 export type Routes = Record<string, Runner | null>;
 export interface SuiteCommand {
   runner: Runner;
+  tasty?: PlainTasty;
   projectFile?: string;
   packageDir?: string;
 }
@@ -41,7 +43,7 @@ function buildScriptExecutionMessage(data: ScriptExecutionErrorData): string {
   return `Script ${path.basename(data.scriptPath)} failed (exit code ${exitCode})`;
 }
 
-async function* runScript(scriptPath: string, params: string[], signal: AbortSignal): AsyncGenerator<ScriptOutput> {
+async function* runScript(scriptPath: string, params: string[], signal: AbortSignal, text = false): AsyncGenerator<ScriptOutput> {
   if (signal.aborted) return;
   const scriptParams = params;
   const child = spawn('bash', [scriptPath, ...scriptParams], { env: process.env, detached: true });
@@ -75,6 +77,7 @@ async function* runScript(scriptPath: string, params: string[], signal: AbortSig
     for await (const chunk of child.stdout) {
       const content = chunk.toString();
       stdout += content;
+      if (text) continue;
       stdoutBuffer += content;
       let parts = stdoutBuffer.split('\n');
       while (parts.length > 1) {
@@ -125,6 +128,7 @@ async function* runScript(scriptPath: string, params: string[], signal: AbortSig
       };
       throw new ScriptExecutionError(data, buildScriptExecutionMessage(data));
     }
+    if (text) yield { child, rawOutput: stdout, parsed: undefined };
   } finally {
     signal.removeEventListener('abort', stopChild);
   }
@@ -163,6 +167,11 @@ export async function* runSuiteScript(
     if (command.packageDir) params.push('--package-dir', command.packageDir);
   }
   if (run && run.rounds !== null) params.push('--round', String(run.rounds));
-  if (run?.testIds?.length) params.push('--test-id', run.testIds.join(','));
-  yield* runScript(script, params, signal);
+  if (command.tasty) {
+    params.push('--reporter', 'tasty');
+    if (run?.testIds) params.push('--pattern', command.tasty.pattern(run.testIds));
+  } else if (run?.testIds?.length) {
+    params.push('--test-id', run.testIds.join(','));
+  }
+  yield* runScript(script, params, signal, !!command.tasty);
 }

@@ -29,13 +29,13 @@ export const packageMatchesFilter = (testPackage: TestPackage, filter: TestTreeF
 };
 
 export const isSuiteRunnable = (suite: TestSuite): boolean =>
-  suite.supportsStreaming && !suite.isRunning && !suite.isBuilding && !suite.isWaiting;
+  suite.protocol !== 'browse' && !suite.isRunning && !suite.isBuilding && !suite.isWaiting;
 
 export const getPackageSuiteIds = (pkg: TestPackage): TestSuiteId[] =>
-  Object.values(pkg.suites).filter(suite => suite.supportsStreaming).map(suite => suite.id);
+  Object.values(pkg.suites).filter(suite => suite.protocol !== 'browse').map(suite => suite.id);
 
 export const getPackageStatus = (testPackage: TestPackage): RunStatusContext => {
-  const suites = Object.values(testPackage.suites).filter(suite => suite.supportsStreaming);
+  const suites = Object.values(testPackage.suites).filter(suite => suite.protocol !== 'browse');
   const context: RunStatusContext = {
     status: 'undetermined',
     isWaiting: false,
@@ -109,6 +109,9 @@ export const getGroupTime = (group: TestTreeGroupNode): number => {
     .map(test => test.time ?? 0)
     .reduce((sum, time) => sum + time, 0);
 };
+
+export const hasTestResults = (test: Test): boolean =>
+  (test.type !== undefined && test.type !== 'unit-test') || (test.status === 'invalid' && !!test.failureMessage);
 
 export const isTestRunnable = (test: Test): boolean =>
   !test.isStatic && !test.isRunning && !test.isBuilding && !test.isWaiting;

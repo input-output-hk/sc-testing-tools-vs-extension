@@ -8,7 +8,7 @@ const getTestTreeGroupNode = (
     return nodes[group] as TestTreeGroupNode;
   }
 
-  const newNode = { type: 'group', isOpen, name: group, nodes: {} } as TestTreeGroupNode;
+  const newNode = { type: 'group', isOpen, name: group, nodes: Object.create(null) } as TestTreeGroupNode;
   nodes[group] = newNode;
   return newNode;
 };
@@ -43,7 +43,7 @@ export const createTestTree = (
   openState: Record<string, boolean>,
   tests: Array<Test>
 ): TestTreeNodeMap => {
-  const nodes: TestTreeNodeMap = {};
+  const nodes: TestTreeNodeMap = Object.create(null);
   for (const test of tests) createTestTreeNode(suiteId, openState, nodes, test);
   return nodes;
 };

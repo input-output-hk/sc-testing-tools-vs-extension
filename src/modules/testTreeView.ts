@@ -114,10 +114,10 @@ export default class TestTreeView {
   }
 
   private sendTestTreeToWebview(testTree: TestTree): void {
-    const hasStreamingSuites = Object.values(testTree.packages).some(pkg =>
-      Object.values(pkg.suites).some(suite => suite.supportsStreaming)
+    const hasRunnableSuites = Object.values(testTree.packages).some(pkg =>
+      Object.values(pkg.suites).some(suite => suite.protocol !== 'browse')
     );
-    vscode.commands.executeCommand('setContext', 'pbt.hasStreamingSuites', hasStreamingSuites);
+    vscode.commands.executeCommand('setContext', 'pbt.hasRunnableSuites', hasRunnableSuites);
     if (this.webview !== null) {
       this.webview.postMessage({ type: 'test-tree', payload: { testTree } } as ExtensionToWebviewMessage);
     }
@@ -130,7 +130,7 @@ export default class TestTreeView {
   }
 
   private noFoldersDetected(): void {
-    vscode.commands.executeCommand('setContext', 'pbt.hasStreamingSuites', false);
+    vscode.commands.executeCommand('setContext', 'pbt.hasRunnableSuites', false);
     if (this.webview !== null) {
       this.webview.postMessage({ type: 'status-empty-workspaces' } as ExtensionToWebviewMessage);
     }

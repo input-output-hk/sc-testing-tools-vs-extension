@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { PlainTasty } from '../server/services/plainTasty';
+import { runPlainTasty } from '../server/services/handler/plainTasty';
+import { ScriptExecutionError } from '../server/utils/runScript';
 
 test('plain Tasty lists exact names, escapes patterns and groups identical names', () => {
   const suite = new PlainTasty();
@@ -56,4 +58,26 @@ test('reject incomplete and mismatched reports instead of inventing a passing re
   expect(() => suite.results('a: FAIL\nAll 1 tests passed (0.00s)')).toThrow('failures');
   expect(() => suite.results('b: OK\nAll 1 tests passed (0.00s)', ['0'])).toThrow('selection');
   expect(() => suite.results('a: OK\nb: OK\nAll 2 tests passed (0.01s)', ['0'])).toThrow('selection');
+});
+
+test('only a complete Tasty failure report explains a nonzero process exit', async () => {
+  const events = [];
+  const server = { getConnection: () => ({ sendNotification: (_, event) => events.push(event) }) };
+  const suite = { workspaceId: 'ws', packageName: 'pkg', suiteName: 'plain' };
+  const run = (stdout, exitCode) => {
+    async function* output() {
+      throw new ScriptExecutionError({ stdout, exitCode, stderr: 'cabal failed' }, 'cabal failed');
+    }
+    return runPlainTasty(server, 'job', suite, new PlainTasty(), output(), new AbortController().signal);
+  };
+  await expect(run('', 1)).rejects.toThrow('cabal failed');
+  await expect(run('x: OK\nAll 1 tests passed (0.01s)', 1)).rejects.toThrow('cabal failed');
+  const report = 'x: OK (0.01s)\nx: FAIL (0.05s)\n  expected 2\n1 out of 2 tests failed (0.06s)';
+  await expect(run(report, 2)).rejects.toThrow('cabal failed');
+  expect(events.every(e => e.payload.runStatus === 'running')).toBe(true);
+  events.length = 0;
+  await run(report, 1);
+  expect(events[1].payload.tests[0]).toMatchObject({ name: 'x (×2)', hasCoverage: false, isStatic: false });
+  expect(events[2].payload).toMatchObject({ status: 'invalid', time: 60, failureMessage: 'expected 2' });
+  expect(events.at(-1).payload.runStatus).toBe('done');
 });

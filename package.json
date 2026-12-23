@@ -35,13 +35,13 @@
     "commands": [
       {
         "command": "pbt-extension.buildAllTestSuites",
-        "enablement": "pbt.hasStreamingSuites && !pbt.activeTestRun",
+        "enablement": "pbt.hasRunnableSuites && !pbt.activeTestRun",
         "title": "PBT: Refresh Test Tree",
         "icon": "$(refresh)"
       },
       {
         "command": "pbt-extension.runAllTests",
-        "enablement": "pbt.hasStreamingSuites && !pbt.activeTestRun",
+        "enablement": "pbt.hasRunnableSuites && !pbt.activeTestRun",
         "title": "PBT: Run All Tests",
         "icon": "$(run-all)"
       },
