@@ -2,6 +2,8 @@ import {
   getGroupTestRunnableIds,
   isTestRunnable,
   getPackageStatus,
+  getPackageSuiteIds,
+  isSuiteRunnable,
 } from '../../utils/treeUtils';
 
 interface ItemContext {
@@ -30,9 +32,8 @@ export const getItemContext = (item: TestTreeItem): ItemContext => {
 
 const getPackageContext = (packageNode: TestPackage): ItemContext => {
   const status = getPackageStatus(packageNode);
-  const isRunnable = !status.isRunning && !status.isBuilding && !status.isWaiting;
-  const suiteIds: Array<TestSuiteId> = Object.values(packageNode.suites)
-    .map(suite => [packageNode.workspace.id, packageNode.name, suite.name]);
+  const suiteIds = getPackageSuiteIds(packageNode);
+  const isRunnable = suiteIds.length > 0 && !status.isRunning && !status.isBuilding && !status.isWaiting;
   return {
     isRunnable,
     isBuildable: true,
@@ -46,7 +47,7 @@ const getPackageContext = (packageNode: TestPackage): ItemContext => {
 };
 
 const getSuiteContext = (suiteId: TestSuiteId, suiteNode: TestSuite): ItemContext => {
-  const isRunnable = !suiteNode.isRunning && !suiteNode.isBuilding && !suiteNode.isWaiting;
+  const isRunnable = isSuiteRunnable(suiteNode);
   return {
     isRunnable,
     isBuildable: true,
@@ -54,8 +55,8 @@ const getSuiteContext = (suiteId: TestSuiteId, suiteNode: TestSuite): ItemContex
     hasLocation: false,
     hasResults: false,
     hasCoverage: false,
-    runnableIds: [suiteId],
-    buildableIds: [suiteId],
+    runnableIds: isRunnable ? [suiteId] : [],
+    buildableIds: isRunnable ? [suiteId] : [],
   };
 };
 

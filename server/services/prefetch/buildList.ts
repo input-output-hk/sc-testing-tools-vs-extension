@@ -87,6 +87,7 @@ function buildSuite(
       suiteDefinition.name
     ],
     name: suiteDefinition.name,
+    supportsStreaming: suiteDefinition.entryPoint === 'STREAMING',
     status: 'undetermined',
     isBuilding: false,
     isWaiting: false,

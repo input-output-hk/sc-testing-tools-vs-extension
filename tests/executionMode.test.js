@@ -1,20 +1,9 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-let preference, changeConfiguration;
-const update = mock();
-mock.module('vscode', () => ({
-  ConfigurationTarget: { Global: 1 },
-  workspace: {
-    getConfiguration: () => ({
-      get: (name, fallback) => name === 'executionMode' ? preference : fallback,
-      update,
-    }),
-    onDidChangeConfiguration: callback => { changeConfiguration = callback; },
-  },
-}));
+import { changeConfiguration, update } from './vscode';
 
 const { default: SettingStore } = await import('../src/services/store/settingStore');
 const { default: DependencyStore } = await import('../src/services/store/dependencyStore');
@@ -27,7 +16,6 @@ function initialize(isCbde) {
 }
 
 test('CBDE ignores saved and incoming Docker selections without changing user settings', () => {
-  preference = 'docker';
   update.mockClear();
   const { settingStore } = initialize(true).store;
   expect(settingStore.getSettings().mode).toBe('nix');

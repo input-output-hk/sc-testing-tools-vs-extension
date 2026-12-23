@@ -5,7 +5,7 @@ import { VscodeTreeItem } from '@vscode-elements/react-elements';
 import TreeViewNode from './TreeViewNode';
 import TestStatusIcon from '../../../../components/TestStatusIcon';
 import useTreeItemState from '../../../../hooks/useTreeItemState';
-import { nodeMatchesFilter, sortTreeNodes } from '../../utils/treeUtils';
+import { isSuiteRunnable, nodeMatchesFilter, sortTreeNodes } from '../../utils/treeUtils';
 import { formatRunTime } from '../../../../utils/format';
 
 interface TreeViewSuiteProps {
@@ -45,14 +45,14 @@ const TreeViewSuite: React.FC<TreeViewSuiteProps> = ({
 }) => {
   const [workspaceId, packageName] = packageId;
   const suiteId: TestSuiteId = [workspaceId, packageName, suite.name];
-  const isRunnable = !suite.isRunning && !suite.isBuilding && !suite.isWaiting;
+  const isRunnable = isSuiteRunnable(suite);
 
   const treeItemRef = useTreeItemState({
     onToggleCollapsed: (isCollapsed) => {
       onUpdateOpenTestTreeNode(!isCollapsed, workspaceId, packageName, suite.name);
     },
     onToggleSelection: (selected) => {
-      onUpdateSelection([suiteId], selected);
+      if (!selected || isRunnable) onUpdateSelection([suiteId], selected);
     },
   });
 
@@ -107,6 +107,15 @@ const TreeViewSuite: React.FC<TreeViewSuiteProps> = ({
             </span>
           }
         </span>
+        {!suite.supportsStreaming && (
+          <span
+            className="shrink-0 text-xs opacity-70"
+            data-tooltip-id="tree-node-action"
+            data-tooltip-content="Plain Tasty suite. PBT needs streaming support to refresh or run tests."
+          >
+            Browse only
+          </span>
+        )}
         <button
           type="button"
           className={`flex h-5 w-5 shrink-0 items-center justify-center border-0 bg-transparent p-0 ${

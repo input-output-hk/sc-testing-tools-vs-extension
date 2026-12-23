@@ -96,6 +96,7 @@ type GenericTestPackage<T> = {
 type GenericTestSuite<T> = {
   id: TestSuiteId;
   name: string;
+  supportsStreaming: boolean;
   status: RunStatus;
   isBuilding: boolean;
   isWaiting: boolean;
@@ -510,6 +511,7 @@ type TestTreePackageUpdate = {
 type TestTreeSuiteUpdate = {
   suiteId: TestSuiteId;
   name?: string;
+  supportsStreaming?: boolean;
   status?: RunStatus;
   isBuilding?: boolean;
   isWaiting?: boolean;

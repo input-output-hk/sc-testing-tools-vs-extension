@@ -15,6 +15,8 @@ export const nodeMatchesFilter = (node: TestTreeNode, filter: TestTreeFilter): b
 };
 
 export const suiteMatchesFilter = (suite: TestSuite, filter: TestTreeFilter): boolean => {
+  // Dynamic suites can have no leaves until their first backend listing.
+  if (!filter.text && !filter.status && !filter.type) return true;
   const text = filter.text === undefined || suite.name.toLowerCase().includes(filter.text.toLowerCase())
     ? undefined : filter.text;
   return Object.values(suite.tests).some((node) => nodeMatchesFilter(node, { ...filter, text }));
@@ -26,8 +28,14 @@ export const packageMatchesFilter = (testPackage: TestPackage, filter: TestTreeF
   return Object.values(testPackage.suites).some((suite) => suiteMatchesFilter(suite, { ...filter, text }));
 };
 
+export const isSuiteRunnable = (suite: TestSuite): boolean =>
+  suite.supportsStreaming && !suite.isRunning && !suite.isBuilding && !suite.isWaiting;
+
+export const getPackageSuiteIds = (pkg: TestPackage): TestSuiteId[] =>
+  Object.values(pkg.suites).filter(suite => suite.supportsStreaming).map(suite => suite.id);
+
 export const getPackageStatus = (testPackage: TestPackage): RunStatusContext => {
-  const suites = Object.values(testPackage.suites);
+  const suites = Object.values(testPackage.suites).filter(suite => suite.supportsStreaming);
   const context: RunStatusContext = {
     status: 'undetermined',
     isWaiting: false,
@@ -43,7 +51,7 @@ export const getPackageStatus = (testPackage: TestPackage): RunStatusContext => 
     context.isWaiting = true;
   } else if (suites.some(suite => suite.status === 'invalid')) {
     context.status = 'invalid';
-  } else if (suites.every(suite => suite.status === 'valid')) {
+  } else if (suites.length > 0 && suites.every(suite => suite.status === 'valid')) {
     context.status = 'valid';
   }
 

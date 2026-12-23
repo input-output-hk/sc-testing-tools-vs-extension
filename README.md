@@ -149,7 +149,9 @@ The two buttons at the top of the Test Tree act on the entire tree.
 
 <img src="images/treeHead.png" alt="The Test Tree header with a Refresh Test Tree button and a Run All Tests button in its top right corner, above the filter box" width="420" />
 
-**Run All Tests**, the play icon, runs every test in every suite PBT discovered. **Refresh Test Tree**, the circular arrow, builds and lists the suites already in the tree to get their backend test IDs; it does not rescan the workspace. Source and workspace-folder changes trigger a separate automatic scan.
+**Run All Tests** runs all streaming suites. **Refresh Test Tree** builds and lists streaming suites to get their backend test IDs. Source, Cabal and workspace-folder changes trigger a separate automatic scan.
+
+**Browse only** marks a plain Tasty suite. You can inspect its source in the tree and run it with Cabal in a terminal. PBT skips it during refresh and run because it lacks the JSON reporter. To enable PBT actions, use the streaming runner from `Convex.Tasty.Streaming`.
 
 The rows inside the tree carry their own buttons, allowing you to interact with only a subsection of the test tree rather than the whole thing. Depending on what row you are looking at you will have different buttons available to you:
 

@@ -6,10 +6,19 @@ import { createTestTree } from '../../../utils/testTree';
 
 import type { Database, SuiteDocument, SuiteDocumentData, TestDocument } from '../collections';
 
-export const getAllTestSuitesIds = async (database: Database): Promise<Array<TestSuiteId>> => {
-  const suiteDocuments: Array<SuiteDocument> = await database.suites.find().exec();
-  return suiteDocuments.map(suite => [suite.workspaceId, suite.packageName, suite.suiteName]);
-}
+// Recheck the live tree before dispatch. A webview selection can outlive a rescan.
+// A streaming suite can run before its backend IDs are known, but its leaves cannot.
+export const getRunnableIds = async (database: Database, selection?: RunnableTestId[]): Promise<RunnableTestId[]> => {
+  const suites = await database.suites.find({ selector: { supportsStreaming: true } }).exec();
+  if (!selection) return suites.map(suite => [suite.workspaceId, suite.packageName, suite.suiteName]);
+
+  const eligible = new Set(suites.map(suite => suite.id));
+  const ids = selection.filter(id => eligible.has(id.slice(0, 3).join(':')));
+  const leaves = ids.filter(id => id.length === 4).map(id => id.join(':'));
+  if (!leaves.length) return ids;
+  const tests = await database.tests.findByIds(leaves).exec();
+  return ids.filter(id => id.length === 3 || tests.get(id.join(':'))?.isStatic === false);
+};
 
 export const handleTestSuiteBuild = async (database: Database, testSuiteId: TestSuiteId): Promise<void> => {
   const [workspaceId, packageName, suiteName] = testSuiteId;
@@ -88,17 +97,15 @@ export const handleTestSuiteUpdateEvent = async (database: Database, event: Test
     selector: { id: `${workspaceId}:${packageName}:${suiteName}` }
   }).exec();
 
-  const suiteIsStatic: boolean = suiteDocument?.isStatic ?? true;
+  if (!suiteDocument?.supportsStreaming) return;
 
   if (tests !== undefined) {
-    await updateSuiteTests(database, suiteId, tests, suiteIsStatic);
+    await updateSuiteTests(database, suiteId, tests, suiteDocument.isStatic);
   }
 
   if (coverageIndex !== undefined) {
     await upsertCoverage(database, packageId, coverageIndex);
   }
-
-  if (!suiteDocument) return;
 
   const update: Partial<SuiteDocumentData> = {
     treeVersion: tests !== undefined ? suiteDocument.treeVersion + 1 : suiteDocument.treeVersion,
@@ -217,6 +224,7 @@ export const onTestSuiteUpdate = (
       const suiteId: TestSuiteId = [...packageId, document.suiteName];
 
       update.name = document.suiteName;
+      update.supportsStreaming = document.supportsStreaming;
       update.status = document.status;
       update.isBuilding = document.isBuilding;
       update.isWaiting = document.isWaiting;

@@ -126,7 +126,7 @@ export default class TestStore {
       }
     });
 
-    const haskellFiles = vscode.workspace.createFileSystemWatcher('**/*.hs');
+    const haskellFiles = vscode.workspace.createFileSystemWatcher('**/*.{hs,cabal}');
     this.context.extension.subscriptions.push(haskellFiles);
     haskellFiles.onDidChange(() => this.testTreeRefreshQueue.next(), null, this.context.extension.subscriptions);
     haskellFiles.onDidCreate(() => this.testTreeRefreshQueue.next(), null, this.context.extension.subscriptions);
@@ -239,35 +239,39 @@ export default class TestStore {
     }
   }
 
-  public async buildTestSuite(suiteId: TestSuiteId): Promise<void> {
-    const [workspaceId, packageName, suiteName] = suiteId;
-    this.rpcClient.testSuiteBuild({
-      mode: this.context!.store.settingStore.getSettings().mode,
-      workspace: {
-        path: this.workspaces.get(workspaceId)!,
-        id: workspaceId
-      },
-      packageName,
-      suiteName
-    });
+  private async prepareSelection(selection?: RunnableTestId[]): Promise<RunnableTestId[]> {
+    const ids = (await this.database.getRunnableIds(selection)).filter(id => this.workspaces.has(id[0]));
+    if (!ids.length) return [];
 
-    await this.database!.handleTestSuiteBuild(suiteId);
+    // Docker can stop after activation. Check it only for an actionable request.
+    const { settingStore, dependencyStore } = this.context.store;
+    if (settingStore.getSettings().mode === 'docker') await dependencyStore.checkDockerRunning();
+    return dependencyStore.getDependencyError().hasError ? [] : ids;
   }
 
-  public async buildAllTestSuites(): Promise<void> {
-    const suiteIds = await this.database!.getAllTestSuitesIds();
-    for (const suiteId of suiteIds) {
-      await this.buildTestSuite(suiteId);
+  public async buildTestSuites(selection?: TestSuiteId[]): Promise<void> {
+    for (const id of await this.prepareSelection(selection)) {
+      if (id.length !== 3) continue;
+      const [workspaceId, packageName, suiteName] = id;
+      await this.database.handleTestSuiteBuild(id);
+      this.rpcClient.testSuiteBuild({
+        mode: this.context.store.settingStore.getSettings().mode,
+        workspace: { path: this.workspaces.get(workspaceId)!, id: workspaceId },
+        packageName,
+        suiteName
+      });
     }
   }
 
-  public async runTest(testIds: Array<RunnableTestId>): Promise<void> {
+  public async runTest(selection?: RunnableTestId[]): Promise<void> {
+    const testIds = await this.prepareSelection(selection);
+    if (!testIds.length) return;
+    await this.database.handleTestRun(testIds);
     const testRuns: Map<string, Array<RunnableTestId>> = new Map();
-    for (const [workspaceId, packageName, suiteName, testId] of testIds) {
+    for (const id of testIds) {
+      const [workspaceId] = id;
       if (!testRuns.has(workspaceId)) testRuns.set(workspaceId, []);
-      const testRunId: RunnableTestId = [workspaceId, packageName, suiteName];
-      if (testId) testRunId.push(testId);
-      testRuns.get(workspaceId)!.push(testRunId);
+      testRuns.get(workspaceId)!.push(id);
     }
 
     for (const [workspaceId, testIds] of testRuns.entries()) {
@@ -282,13 +286,6 @@ export default class TestStore {
         testIds
       });
     }
-
-    await this.database!.handleTestRun(testIds);
-  }
-  
-  public async runAllTests(): Promise<void> {
-    const suiteIds = await this.database!.getAllTestSuitesIds();
-    await this.runTest(suiteIds);
   }
 
   public async stopTestRun(): Promise<void> {

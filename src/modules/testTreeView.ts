@@ -17,10 +17,10 @@ export default class TestTreeView {
     const disposable = vscode.window.registerWebviewViewProvider('pbt-test-tree', provider);
     context.extension.subscriptions.push(disposable);
 
-    const buildAllTestSuitesCommand = vscode.commands.registerCommand('pbt-extension.buildAllTestSuites', this.buildAllTestSuites.bind(this));
+    const buildAllTestSuitesCommand = vscode.commands.registerCommand('pbt-extension.buildAllTestSuites', () => context.store.testStore.buildTestSuites());
     context.extension.subscriptions.push(buildAllTestSuitesCommand);
 
-    const runAllTestsCommand = vscode.commands.registerCommand('pbt-extension.runAllTests', this.runAllTests.bind(this));
+    const runAllTestsCommand = vscode.commands.registerCommand('pbt-extension.runAllTests', () => context.store.testStore.runTest());
     context.extension.subscriptions.push(runAllTestsCommand);
 
     const stopTestRunCommand = vscode.commands.registerCommand('pbt-extension.stopTestRun', this.stopTestRun.bind(this));
@@ -72,10 +72,10 @@ export default class TestTreeView {
             this.openFolder();
             break;
           case 'test-tree-run':
-            this.runTest(message.payload.testIds);
+            this.context.store.testStore.runTest(message.payload.testIds);
             break;
           case 'test-tree-build-suite':
-            this.buildTestSuite(message.payload.suiteId);
+            this.context.store.testStore.buildTestSuites([message.payload.suiteId]);
             break;
           case 'test-tree-open-results':
             this.openTestResults(message.payload.testId);
@@ -114,6 +114,10 @@ export default class TestTreeView {
   }
 
   private sendTestTreeToWebview(testTree: TestTree): void {
+    const hasStreamingSuites = Object.values(testTree.packages).some(pkg =>
+      Object.values(pkg.suites).some(suite => suite.supportsStreaming)
+    );
+    vscode.commands.executeCommand('setContext', 'pbt.hasStreamingSuites', hasStreamingSuites);
     if (this.webview !== null) {
       this.webview.postMessage({ type: 'test-tree', payload: { testTree } } as ExtensionToWebviewMessage);
     }
@@ -126,6 +130,7 @@ export default class TestTreeView {
   }
 
   private noFoldersDetected(): void {
+    vscode.commands.executeCommand('setContext', 'pbt.hasStreamingSuites', false);
     if (this.webview !== null) {
       this.webview.postMessage({ type: 'status-empty-workspaces' } as ExtensionToWebviewMessage);
     }
@@ -133,42 +138,6 @@ export default class TestTreeView {
 
   private openFolder(): void {
     vscode.commands.executeCommand('vscode.openFolder');
-  }
-
-  // Pre-flight check run right before a docker-mode action hits the RPC server: Docker
-  // can stop running any time after the extension's initial checks, so re-verify it's
-  // still reachable now rather than letting the RPC call fail.
-  private async ensureDependenciesReady(): Promise<boolean> {
-    if (this.context.store.settingStore.getSettings().mode === 'docker') {
-      await this.context.store.dependencyStore.checkDockerRunning();
-    }
-
-    const { hasError } = this.context.store.dependencyStore.getDependencyError();
-    if (hasError) {
-      return false;
-    }
-
-    return true;
-  }
-
-  private async runTest(testIds: Array<RunnableTestId>): Promise<void> {
-    if (!await this.ensureDependenciesReady()) return;
-    this.context.store.testStore.runTest(testIds);
-  }
-
-  private async buildTestSuite(suiteId: TestSuiteId): Promise<void> {
-    if (!await this.ensureDependenciesReady()) return;
-    this.context.store.testStore.buildTestSuite(suiteId);
-  }
-
-  private async buildAllTestSuites(): Promise<void> {
-    if (!await this.ensureDependenciesReady()) return;
-    await this.context.store.testStore.buildAllTestSuites();
-  }
-
-  private async runAllTests(): Promise<void> {
-    if (!await this.ensureDependenciesReady()) return;
-    await this.context.store.testStore.runAllTests();
   }
 
   private async stopTestRun(): Promise<void> {
