@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { existsSync } from 'node:fs';
 import { BehaviorSubject, type Subscription } from 'rxjs';
 
 import type { PbtContext } from '../../extension';
@@ -22,6 +23,10 @@ export default class SettingStore {
   // happens to resolve to (e.g. a workspace-level override taking precedence
   // over our Global write).
   private suppressNextConfigChange = false;
+
+  // These markers belong to the extension host, not to the open project.
+  constructor(public readonly isCbde = Boolean(process.env.CBDE_IMAGE_VERSION)
+    && existsSync('/usr/local/lib/cbde/matrix.sh')) {}
 
   public initialize(context: PbtContext): void {
     this.mode.next(this.readModeFromConfig());
@@ -48,6 +53,7 @@ export default class SettingStore {
   }
 
   private readModeFromConfig(): ExtensionMode {
+    if (this.isCbde) return 'nix';
     const mode = vscode.workspace
       .getConfiguration('pbt-extension')
       .get<string>('executionMode', this.mode.getValue());
@@ -66,6 +72,7 @@ export default class SettingStore {
   }
 
   public setMode(mode: ExtensionMode): void {
+    if (this.isCbde) return;
     this.suppressNextConfigChange = true;
     this.mode.next(mode);
     vscode.workspace

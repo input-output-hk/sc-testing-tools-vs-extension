@@ -21,5 +21,8 @@ export default class Store {
     this.settingStore.initialize(context);
     await this.testStore.initialize(context);
     await this.dependencyStore.initialize(context);
+    // Keep preflight checks current even when the configuration view is closed.
+    const subscription = this.settingStore.onModeChange(() => this.dependencyStore.refreshDependencyError());
+    context.extension.subscriptions.push({ dispose: () => subscription.unsubscribe() });
   }
 }

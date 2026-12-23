@@ -58,10 +58,7 @@ export default class TestConfigurationView {
 
     // VS Code disposes and re-resolves a webview view as the user hides and
     // reopens it, so this resolve's subscription has to go with this view.
-    const modeSubscription = this.context.store.settingStore.onModeChange(() => {
-      this.sendExecutionModeConfig();
-      this.checkDependencyStatus();
-    });
+    const modeSubscription = this.context.store.settingStore.onModeChange(() => this.sendExecutionModeConfig());
     webviewView.onDidDispose(() => modeSubscription.unsubscribe());
 
     this.webview.onDidReceiveMessage(
@@ -73,7 +70,7 @@ export default class TestConfigurationView {
             this.surfaceDependencyStatus();
             break;
           case 'config-update-execution-mode':
-            this.updateExecutionMode(message.payload.executionMode);
+            this.context.store.settingStore.setMode(message.payload.executionMode);
             break;
           case 'config-update-test-rounds':
             this.updateTestRounds(message.payload.rounds);
@@ -87,9 +84,10 @@ export default class TestConfigurationView {
 
   // send the current execution mode to the webview
   private sendExecutionModeConfig(): void {
-    const executionMode = this.context.store.settingStore.getSettings().mode;
+    const { settingStore } = this.context.store;
+    const executionMode = settingStore.getSettings().mode;
 
-    this.webview?.postMessage({ type: 'config-execution-mode', payload: { executionMode } } as ExtensionToWebviewMessage);
+    this.webview?.postMessage({ type: 'config-execution-mode', payload: { executionMode, isCbde: settingStore.isCbde } } as ExtensionToWebviewMessage);
   }
 
   // send the current test rounds to the webview
@@ -97,18 +95,6 @@ export default class TestConfigurationView {
     const rounds = this.context.store.settingStore.getSettings().rounds;
 
     this.webview?.postMessage({ type: 'config-test-rounds', payload: { rounds } } as ExtensionToWebviewMessage);
-  }
-
-  // update the execution mode in the setting store when the user changes it in the webview
-  private updateExecutionMode(executionMode: ExtensionMode): void {
-    this.context.store.settingStore.setMode(executionMode);
-    this.checkDependencyStatus();
-  }
-
-  // re-evaluate the dependency error against the current execution mode;
-  // onDependencyErrorChange pushes the result to the status bar/webview if it changed
-  private checkDependencyStatus(): void {
-    this.context.store.dependencyStore.refreshDependencyError();
   }
 
   // update the test rounds in the setting store when the user changes it in the webview

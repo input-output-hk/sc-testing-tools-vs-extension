@@ -46,7 +46,7 @@ export default class DependencyStore {
   public async initialize(context: PbtContext): Promise<void> {
     this.context = context;
     const [hasDocker, hasNix] = await Promise.all([
-      commandExists('docker'),
+      context.store.settingStore.isCbde ? false : commandExists('docker'),
       commandExists('nix'),
     ]);
     const dockerRunning = hasDocker ? await isDockerRunning() : false;
@@ -127,7 +127,7 @@ export default class DependencyStore {
   }
 
   private computeDependencyError(): DependencyError {
-    if (!this.hasNix && !this.hasDocker) {
+    if (!this.hasNix && !this.hasDocker && !this.context?.store.settingStore.isCbde) {
       return { hasError: true, message: 'Please ensure that either Nix or Docker is properly installed so PBT can run.', code: 'no-dependencies' };
     } else if (this.context?.store.settingStore.getSettings().mode === "nix" && !this.hasNix) {
       return { hasError: true, message: "Nix not detected.", code: 'nix-not-detected' };

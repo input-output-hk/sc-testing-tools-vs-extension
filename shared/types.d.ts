@@ -559,7 +559,7 @@ type ExtensionToWebviewMessage =
   | { type: "test-result", payload: TestResult }
   | { type: "coverage-tree", payload: { coverageTree: CoverageTree, scope: CoverageScope } }
   | { type: "config-coverage-bar-thresholds", payload: { thresholds: CoverageBarThresholds } }
-  | { type: "config-execution-mode", payload: { executionMode: ExtensionMode } }
+  | { type: "config-execution-mode", payload: { executionMode: ExtensionMode, isCbde: boolean } }
   | { type: "config-test-rounds", payload: { rounds: number | null } }
   | { type: "status-missing-dependency", payload: { error: DependencyError } }
   | { type: "status-empty-workspaces" };

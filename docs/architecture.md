@@ -265,7 +265,7 @@ Suite completion derives each test's `hasCoverage` flag from the test IDs attach
 
 ### Settings And Dependency Checks
 
-Execution mode defaults to `docker`. `SettingStore` reads VS Code configuration at initialization and on external configuration changes, publishes mode changes through a `BehaviorSubject`, and writes sidebar changes at `ConfigurationTarget.Global`. It suppresses its own configuration-change echo to keep the just-selected in-memory mode. Workspace configuration can still affect the value read at initialization or on later external changes.
+Inside CBDE, `SettingStore` detects `CBDE_IMAGE_VERSION` and the installed matrix library in the extension host, fixes the session mode to Nix and leaves preferences untouched. Dependency checks skip Docker. Elsewhere the mode defaults to `docker`. `SettingStore` reads VS Code configuration at initialization and on external configuration changes, publishes mode changes through a `BehaviorSubject`, and writes sidebar changes at `ConfigurationTarget.Global`. It suppresses its own configuration-change echo to keep the just-selected in-memory mode. Workspace configuration can still affect the value read at initialization or on later external changes.
 
 Coverage-bar thresholds come from `testing.coverageBarThresholds`, merged with `{ red: 0, yellow: 60, green: 90 }`. The round override is held only in memory: it defaults to `null` (the suite's own configuration), while Custom starts at 100. The visible Default/Custom controls send the selected value through `TestRunParams`; the Nix and Docker run wrappers set `TASTY_QUICKCHECK_TESTS` only for a custom count.
 

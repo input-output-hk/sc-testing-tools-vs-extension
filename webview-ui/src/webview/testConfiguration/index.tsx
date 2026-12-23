@@ -11,17 +11,17 @@ interface Props {
 }
 
 const TestConfigurationView: React.FC<Props> = ({ vscode }) => {
-  const [executionMode, setExecutionMode] = useState<ExtensionMode | null>('docker');
+  const [executionMode, setExecutionMode] = useState<ExtensionMode | null>(null);
+  const [isCbde, setIsCbde] = useState(false);
   const [error, setError] = useState<DependencyError>({ hasError: false, message: '', code: undefined });
   const [testRoundsMode, setTestRoundsMode] = useState<'default' | 'custom'>('default');
   const [rounds, setRounds] = useState<string>('100');
 
   useEffect(() => {
-    vscode.postMessage({ type: 'webview-ready' } as WebviewToExtensionMessage);
-
     const messageHandler = (event: MessageEvent) => {
       const message = event.data as ExtensionToWebviewMessage;
       if (message.type === 'config-execution-mode') {
+        setIsCbde(message.payload.isCbde);
         setExecutionMode(message.payload.executionMode);
       }
       if (message.type === 'status-missing-dependency') {
@@ -34,6 +34,7 @@ const TestConfigurationView: React.FC<Props> = ({ vscode }) => {
     };
 
     window.addEventListener('message', messageHandler);
+    vscode.postMessage({ type: 'webview-ready' } as WebviewToExtensionMessage);
 
     return () => window.removeEventListener('message', messageHandler);
   }, [vscode]);
@@ -112,14 +113,16 @@ const TestConfigurationView: React.FC<Props> = ({ vscode }) => {
               />
               {error.code !== 'no-dependencies' && (
                 <Tooltip
-                  content={error.hasError ? error.message : "Select the mode for executing commands."}
+                  content={error.hasError ? error.message : isCbde ? "CBDE provides Nix inside the container." : "Select the mode for executing commands."}
                   id="execution-mode"
                 />
               )}
             </span>
-            {error.hasError && error.code === 'no-dependencies' ? (
+            {isCbde ? (
+              <p>{error.hasError ? error.message : 'Nix (CBDE)'}</p>
+            ) : error.hasError && error.code === 'no-dependencies' ? (
               <p className="text-[12px] opacity-60">{error.message}</p>
-            ) :
+            ) : executionMode &&
             <VscodeRadioGroup>
               <VscodeRadio
                 name="execution-mode"

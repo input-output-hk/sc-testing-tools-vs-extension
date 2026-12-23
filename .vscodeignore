@@ -3,6 +3,7 @@
 .gitignore
 .vscode/**
 src/**
+tests/**
 webview-ui/**
 server/**
 out/server/**
