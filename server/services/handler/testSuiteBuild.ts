@@ -1,3 +1,4 @@
+import { tastySuiteEvent } from './plainTasty';
 import { runSuiteScript } from '../../utils/runScript';
 import { parseTestSuiteBuildEvent } from '../../utils/parseTestEvent';
 import { handleParseError, buildErrorEvent, sendTestRunUpdate, sendTestEvent } from './utils';
@@ -13,6 +14,12 @@ export const handleTestSuiteBuild = async (server: RpcServer, job: TestBuildJob,
     const command = await server.runners.command(mode, workspace.path, packageName, suiteName, signal);
     let listed = false;
     for await (const output of runSuiteScript(mode, workspace.path, packageName, suiteName, command, signal)) {
+      if (command.tasty) {
+        const tests = command.tasty.list(output.rawOutput);
+        sendTestEvent(server, tastySuiteEvent(job.id, { workspaceId: workspace.id, packageName, suiteName }, 'idle', tests));
+        listed = true;
+        continue;
+      }
       try {
         const testEvent = parseTestSuiteBuildEvent(
           job.id,

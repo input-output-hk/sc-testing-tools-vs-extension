@@ -107,13 +107,15 @@ const TreeViewSuite: React.FC<TreeViewSuiteProps> = ({
             </span>
           }
         </span>
-        {!suite.supportsStreaming && (
+        {suite.protocol !== 'streaming' && (
           <span
             className="shrink-0 text-xs opacity-70"
             data-tooltip-id="tree-node-action"
-            data-tooltip-content="Plain Tasty suite. PBT needs streaming support to refresh or run tests."
+            data-tooltip-content={suite.protocol === 'tasty'
+              ? 'Plain Tasty. Identical test names run together. Coverage and round details require streaming.'
+              : 'No supported Tasty reporter detected.'}
           >
-            Browse only
+            {suite.protocol === 'tasty' ? 'Tasty' : 'Browse only'}
           </span>
         )}
         <button

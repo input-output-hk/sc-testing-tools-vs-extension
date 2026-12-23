@@ -93,10 +93,12 @@ type GenericTestPackage<T> = {
   isOpen: boolean;
 };
 
+type SuiteProtocol = 'streaming' | 'tasty' | 'browse';
+
 type GenericTestSuite<T> = {
   id: TestSuiteId;
   name: string;
-  supportsStreaming: boolean;
+  protocol: SuiteProtocol;
   status: RunStatus;
   isBuilding: boolean;
   isWaiting: boolean;
@@ -511,7 +513,7 @@ type TestTreePackageUpdate = {
 type TestTreeSuiteUpdate = {
   suiteId: TestSuiteId;
   name?: string;
-  supportsStreaming?: boolean;
+  protocol?: SuiteProtocol;
   status?: RunStatus;
   isBuilding?: boolean;
   isWaiting?: boolean;
@@ -645,6 +647,7 @@ type TestSuiteUpdateEvent = TestEvent & {
     workspaceId: string;
     packageName: string;
     suiteName: string;
+    protocol?: SuiteProtocol;
     runStatus: "idle" | "building" | "running" | "done";
     tests?: Array<Test>;
     coverageIndex?: Array<TestEventCoverage>;

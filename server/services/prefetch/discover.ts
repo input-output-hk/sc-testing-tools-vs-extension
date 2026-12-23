@@ -12,7 +12,7 @@ const EXCLUDED_DIRECTORIES = new Set([
 
 const IMPLICIT_PROJECT = '__IMPLICIT_NULL__';
 
-export type EntryPointClassification = 'STREAMING' | 'upstream' | 'unknown' | 'MISSING';
+export type EntryPointClassification = 'STREAMING' | 'upstream' | 'other' | 'unknown' | 'MISSING';
 
 export interface ParsedSuiteDefinition {
   name: string;
@@ -503,7 +503,8 @@ function classifyEntryPoint(
   }
 
   if (/\bdefaultMain\b|defaultMainWithIngredients/.test(content)) {
-    return 'upstream';
+    // Test.Framework exports defaultMain too, but takes different flags.
+    return /^\s*import\s+(?:qualified\s+)?Test\.Tasty\b/m.test(content) ? 'upstream' : 'other';
   }
 
   return 'unknown';

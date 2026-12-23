@@ -125,7 +125,7 @@ export const handleTestRunErrorEvent = async (database: Database, failed: TestRu
     .find({ selector: { ...selection, isWaiting: true } })
     .update({ $set: { isWaiting: false } });
   await database.suites
-    .findOne({ selector: { ...suite, supportsStreaming: true } })
+    .findOne({ selector: { ...suite, protocol: { $in: ['streaming', 'tasty'] } } })
     .update({ $set: { time: undefined, isRunning: false, isWaiting: false, status: 'invalid' } });
 };
 

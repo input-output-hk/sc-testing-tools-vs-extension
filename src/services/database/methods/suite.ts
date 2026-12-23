@@ -7,9 +7,9 @@ import { createTestTree } from '../../../utils/testTree';
 import type { Database, SuiteDocument, SuiteDocumentData, TestDocument } from '../collections';
 
 // Recheck the live tree before dispatch. A webview selection can outlive a rescan.
-// A streaming suite can run before its backend IDs are known, but its leaves cannot.
+// A supported suite can run before its backend IDs are known, but its leaves cannot.
 export const getRunnableIds = async (database: Database, selection?: RunnableTestId[]): Promise<RunnableTestId[]> => {
-  const suites = await database.suites.find({ selector: { supportsStreaming: true } }).exec();
+  const suites = await database.suites.find({ selector: { protocol: { $in: ['streaming', 'tasty'] } } }).exec();
   if (!selection) return suites.map(suite => [suite.workspaceId, suite.packageName, suite.suiteName]);
 
   const eligible = new Set(suites.map(suite => suite.id));
@@ -88,6 +88,23 @@ export const handleTestSuiteBuildJobEvent = async (database: Database, testJob: 
   }
 }
 
+// Plain Tasty only lists dotted names. Recover the exact source grouping
+// (a test name can itself contain dots) and navigation for unambiguous matches.
+async function matchTastySource(database: Database, suiteId: TestSuiteId, tests: Test[]): Promise<Test[]> {
+  const [workspaceId, packageName, suiteName] = suiteId;
+  const previous = await database.tests.find({ selector: { workspaceId, packageName, suiteName } }).exec();
+  const byName = new Map<string, TestDocument | null>();
+  for (const test of previous) {
+    const key = [...test.group, test.name].join('.');
+    byName.set(key, byName.has(key) ? null : test);
+  }
+  return tests.map(test => {
+    const source = byName.get([...test.group, test.name].join('.'));
+    if (!source?.location) return test;
+    return { ...test, name: source.name, group: [...source.group], location: source.location };
+  });
+}
+
 export const handleTestSuiteUpdateEvent = async (database: Database, event: TestSuiteUpdateEvent): Promise<void> => {
   const { workspaceId, packageName, suiteName, runStatus, tests, coverageIndex } = event.payload;
   const packageId: TestPackageId = [workspaceId, packageName];
@@ -97,10 +114,11 @@ export const handleTestSuiteUpdateEvent = async (database: Database, event: Test
     selector: { id: `${workspaceId}:${packageName}:${suiteName}` }
   }).exec();
 
-  if (!suiteDocument?.supportsStreaming) return;
+  if (!suiteDocument || suiteDocument.protocol !== (event.payload.protocol ?? 'streaming')) return;
 
   if (tests !== undefined) {
-    await updateSuiteTests(database, suiteId, tests, suiteDocument.isStatic);
+    const items = suiteDocument.protocol === 'tasty' ? await matchTastySource(database, suiteId, tests) : tests;
+    await updateSuiteTests(database, suiteId, items, suiteDocument.isStatic);
   }
 
   if (coverageIndex !== undefined) {
@@ -218,13 +236,14 @@ export const onTestSuiteUpdate = (
         time: testDocument.time,
         percentage: testDocument.percentage,
         type: testDocument.type,
+        failureMessage: testDocument.failureMessage,
       }));
 
       const packageId: TestPackageId = [document.workspaceId, document.packageName];
       const suiteId: TestSuiteId = [...packageId, document.suiteName];
 
       update.name = document.suiteName;
-      update.supportsStreaming = document.supportsStreaming;
+      update.protocol = document.protocol;
       update.status = document.status;
       update.isBuilding = document.isBuilding;
       update.isWaiting = document.isWaiting;

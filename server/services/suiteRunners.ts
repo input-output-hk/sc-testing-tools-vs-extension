@@ -1,7 +1,8 @@
 import { resolveRunners, type Runner, type Routes, type SuiteCommand } from '../utils/runScript';
+import { PlainTasty } from './plainTasty';
 import type { ParsedCabalPackage } from './prefetch/discover';
 
-type CabalLocation = Pick<SuiteCommand, 'projectFile' | 'packageDir'>;
+type CabalLocation = Pick<SuiteCommand, 'projectFile' | 'packageDir' | 'tasty'>;
 type WorkspacePlan = {
   targets: Map<string, CabalLocation>;
   routes: Map<ExtensionMode, Promise<Routes>>;
@@ -16,20 +17,22 @@ export class SuiteRunners {
   constructor(private probe = resolveRunners) {}
 
   register(root: string, packages: ParsedCabalPackage[]): void {
+    const previous = this.workspaces.get(root);
     const targets = new Map<string, CabalLocation>();
     for (const pkg of packages) {
       for (const suite of pkg.suites) {
-        if (suite.entryPoint !== 'STREAMING') continue;
-        targets.set(`${pkg.name}:test:${suite.name}`, {
+        if (suite.entryPoint !== 'STREAMING' && suite.entryPoint !== 'upstream') continue;
+        const name = `${pkg.name}:test:${suite.name}`;
+        targets.set(name, {
+          tasty: suite.entryPoint === 'upstream' ? previous?.targets.get(name)?.tasty ?? new PlainTasty() : undefined,
           projectFile: pkg.projectFile === 'cabal.project' ? undefined : pkg.projectFile,
           packageDir: pkg.projectFile ? undefined : pkg.packageDir,
         });
       }
     }
 
-    const previous = this.workspaces.get(root);
     // Saving a Haskell file causes a rescan. Reuse the lookup if the set
-    // of streaming targets still matches. Cabal locations always come from this scan.
+    // of runnable targets still matches. Cabal locations always come from this scan.
     const reuse = previous && previous.targets.size === targets.size
       && [...targets.keys()].every(name => previous.targets.has(name));
     this.workspaces.set(root, { targets, routes: reuse ? previous.routes : new Map() });
@@ -62,7 +65,7 @@ export class SuiteRunners {
     const target = `${pkg}:test:${suite}`;
     const plan = this.workspaces.get(root);
     const location = plan?.targets.get(target);
-    if (!plan || !location) throw new Error(`No streaming suite ${target} in ${root}. Refresh the test tree.`);
+    if (!plan || !location) throw new Error(`No runnable suite ${target} in ${root}. Refresh the test tree.`);
 
     let pending = plan.routes.get(mode);
     if (!pending) {

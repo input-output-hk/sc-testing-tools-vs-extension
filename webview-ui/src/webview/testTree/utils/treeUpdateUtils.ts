@@ -26,7 +26,7 @@ export const updateTestSuite = (testTree: TestTree, update: TestTreeSuiteUpdate)
 const updateTestNodeMap = (nodes: TestTreeNodeMap, test: Test): { nodes: TestTreeNodeMap; updated: boolean } => {
   let updated = false;
   const testId = test.id.join(':');
-  const nextNodes: TestTreeNodeMap = {};
+  const nextNodes: TestTreeNodeMap = Object.create(null);
 
   for (const [key, node] of Object.entries(nodes)) {
     if (node.type === 'test') {

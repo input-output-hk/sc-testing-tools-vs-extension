@@ -50,9 +50,7 @@ Whichever one you install is the one you tell PBT to use later, in [step 4](#4-c
 
 **Windows users: use WSL2.** On Windows, run PBT inside [WSL2](https://learn.microsoft.com/windows/wsl/install) rather than directly on Windows. Open your project in VS Code connected to your WSL distribution, and install Docker or Nix so it is available inside WSL. Nix does not run natively on Windows, and running everything inside WSL2 avoids dependency problems between the Windows and Linux sides.
 
-**A working sc-testing-tools setup.** This extension is the front end. It does not run your tests itself. It launches your test suites and then reads the stream of events they report back, which is what fills in the test tree, the round results, the transaction graphs, and the coverage numbers. All of that comes from [sc-testing-tools](https://github.com/input-output-hk/sc-testing-tools), the testing backend PBT is built on top of.
-
-If sc-testing-tools is not installed and working on your machine, PBT has nothing to run and nothing to display. To install the backend, follow the install instructions in the [sc-testing-tools README](https://github.com/input-output-hk/sc-testing-tools).
+**Supported test suites.** PBT runs standard Tasty suites and suites using [sc-testing-tools](https://github.com/input-output-hk/sc-testing-tools). Plain Tasty uses its built-in console reporter. The sc-testing-tools streaming reporter also provides round details, transaction graphs and coverage.
 
 ## Getting started
 
@@ -115,9 +113,9 @@ Click the PBT icon <img src="images/extensionIcon.png" alt="PBT" width="22" alig
 
 **Inside a CBDE Dev Container**, PBT uses the container's Nix installation automatically. The configuration view shows **Nix (CBDE)**. Your saved mode still applies outside CBDE.
 
-**In either mode**, opening a folder only scans the source. On your first refresh or run, PBT checks the flake once for all streaming suites in that folder. Each suite with a named `<package>:test:<suite>` output uses `nix run`. For a missing output, PBT uses `nix develop -c cabal test` if the flake provides a default development shell. That shell needs Cabal, GHC and the project's dependencies. PBT uses the Cabal project that includes the package.
+**In either mode**, opening a folder only scans the source. On your first refresh or run, PBT checks the flake once for all runnable suites in that folder. Each suite with a named `<package>:test:<suite>` output uses `nix run`. For a missing output, PBT uses `nix develop -c cabal test` if the flake provides a default development shell. That shell needs Cabal, GHC and the project's dependencies. PBT uses the Cabal project that includes the package.
 
-PBT reuses the lookup in that mode until the Nix configuration, Cabal files or set of streaming suites changes. A build or test failure ends that attempt. PBT never reruns a failed test through the other command.
+PBT reuses the lookup in that mode until the Nix configuration, Cabal files or set of runnable suites changes. A build or test failure ends that attempt. PBT never reruns a failed test through the other command.
 
 Outside CBDE, choose an execution mode with the `pbt-extension.executionMode` setting. It accepts `docker` or `nix` and defaults to `docker`. PBT saves your choice to User settings.
 
@@ -153,9 +151,11 @@ The two buttons at the top of the Test Tree act on the entire tree.
 
 <img src="images/treeHead.png" alt="The Test Tree header with a Refresh Test Tree button and a Run All Tests button in its top right corner, above the filter box" width="420" />
 
-**Run All Tests** runs all streaming suites. **Refresh Test Tree** builds and lists streaming suites to get their backend test IDs. Source, Cabal and workspace-folder changes trigger a separate automatic scan.
+**Run All Tests** includes streaming and plain Tasty suites. **Refresh Test Tree** lists tests without running them. Source, Cabal and workspace-folder changes trigger a separate automatic scan.
 
-**Browse only** marks a plain Tasty suite. You can inspect its source in the tree and run it with Cabal in a terminal. PBT skips it during refresh and run because it lacks the JSON reporter. To enable PBT actions, use the streaming runner from `Convex.Tasty.Streaming`.
+**Tasty** marks suites that use standard console output. Results appear when each suite finishes. Open **View Results** on a failed test to read its diagnostic. Tasty selects by full name, so identical names share a row. A row marked `(×3)` runs all three matches, shows their combined duration and fails if any of them fail. Use the standard console reporter with successes visible so PBT can check the results against Tasty's summary.
+
+**Browse only** marks a suite with an unsupported runner, such as `Test.Framework`. PBT keeps its source tree visible and skips it during refresh and run.
 
 The rows inside the tree carry their own buttons, allowing you to interact with only a subsection of the test tree rather than the whole thing. Depending on what row you are looking at you will have different buttons available to you:
 
@@ -168,9 +168,7 @@ The rows inside the tree carry their own buttons, allowing you to interact with 
 
 Right-clicking on a row will show a menu with options that perform similar actions as the buttons in the rows.
 
-**Initially you can only run everything or specific whole suites.** Test discovery from the extension happens by reading your files directly to work out the shape of the tree, but it does not yet know the IDs the backend uses for each individual test. Without that mapping PBT cannot ask the backend for one specific test, so groups and single tests are not runnable immediately after the test tree loads.
-
-Run everything, run a specific suite, or refresh that suite to build its test list. Once the backend test IDs are known, you can run a single group or a single test.
+**Initially you can run whole suites.** PBT reads source files to build the initial tree. Refresh or run a suite once to enable individual tests and groups. This gives PBT the exact Tasty names or streaming test IDs that it needs for a selection.
 
 Adding a new test or renaming an existing one makes that mapping stale again, which is covered in [step 9](#9-refresh-after-changing-your-tests).
 

@@ -28,7 +28,7 @@ export const refreshStaticTestTree = async (database: Database, testTree: Static
           const next = testTree.packages[packageId].suites[suiteName];
           const testDocuments = await database.tests.find(suiteQuery).exec();
           // Changing the runner invalidates backend IDs even if the test count is unchanged.
-          if (next.supportsStreaming !== suiteDocument.supportsStreaming || Object.keys(next.tests).length !== testDocuments.length) {
+          if (next.protocol !== suiteDocument.protocol || Object.keys(next.tests).length !== testDocuments.length) {
             await suiteDocument.remove();
             await database.tests.find(suiteQuery).remove();
           } else {
@@ -78,7 +78,7 @@ const storeStaticTestSuite = async (database: Database, testSuite: StaticTestSui
       workspaceId: testSuite.id[0],
       packageName: testSuite.id[1],
       suiteName: testSuite.name,
-      supportsStreaming: testSuite.supportsStreaming,
+      protocol: testSuite.protocol,
       status: testSuite.status,
       isBuilding: testSuite.isBuilding,
       isWaiting: testSuite.isWaiting,
@@ -91,7 +91,7 @@ const storeStaticTestSuite = async (database: Database, testSuite: StaticTestSui
     await suiteDocument.update({
       $set: {
         status: testSuite.status,
-        supportsStreaming: testSuite.supportsStreaming,
+        protocol: testSuite.protocol,
         isWaiting: testSuite.isWaiting,
         isRunning: testSuite.isRunning,
         isStatic: testSuite.isStatic,
@@ -163,7 +163,7 @@ export const fetchTestTree = async (database: Database, openState: Record<string
       const suiteNode: TestSuite = {
         id: suiteId,
         name: suiteDocument.suiteName,
-        supportsStreaming: suiteDocument.supportsStreaming,
+        protocol: suiteDocument.protocol,
         status: suiteDocument.status,
         isBuilding: suiteDocument.isBuilding,
         isWaiting: suiteDocument.isWaiting,

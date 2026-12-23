@@ -1,3 +1,4 @@
+import { runPlainTasty } from './plainTasty';
 import { runSuiteScript } from '../../utils/runScript';
 import { parseTestEvent } from '../../utils/parseTestEvent';
 import { validateTestEvent } from '../../utils/validateTestEvent';
@@ -17,9 +18,12 @@ export const handleTestRun = async (server: RpcServer, job: TestRunJob, signal: 
       const { mode, workspace, rounds } = job.params;
       const { packageName, suiteName, testIds } = testRun;
       const command = await server.runners.command(mode, workspace.path, packageName, suiteName, signal);
-      for await (const output of runSuiteScript(
-        mode, workspace.path, packageName, suiteName, command, signal, { rounds, testIds }
-      )) {
+      const outputs = runSuiteScript(mode, workspace.path, packageName, suiteName, command, signal, { rounds, testIds });
+      if (command.tasty) {
+        await runPlainTasty(server, job.id, testRun, command.tasty, outputs, signal);
+        continue;
+      }
+      for await (const output of outputs) {
         try {
           const testEvent = parseTestEvent(
             job.id,
